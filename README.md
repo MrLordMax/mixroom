@@ -43,7 +43,7 @@ The room panel shows who is here, and everyone can change their name at any time
 Only the host controls the music. Guests can chat and request songs: drag any song onto the panel, or hover over it and
 click **Request**. The host answers each request with **Play next**, **Add to list** or **Decline**.
 
-There is no server to run: the host's browser is the server, and guests connect straight to it. Only timing, song
+There is no server to run: the host's browser is the server, and guests connect straight to it where they can. Only timing, song
 details, names and chat are shared. Each person's browser plays the songs itself.
 
 If the host leaves, the next person who joined becomes the host. The code stays the same and the playlist carries on.
@@ -53,7 +53,8 @@ Good to know:
 
 - PeerJS's free public service introduces the browsers to each other. If it is down, people can't create or join rooms.
 - As with any direct connection, people in a room could find out each other's IP address. Share codes with people you trust.
-- Some strict work or school networks block these connections.
+- When a network blocks direct connections, as many offices do, messages go through a relay (Metered) instead. They are
+  encrypted, and the music never goes through it. The relay has a free monthly allowance.
 
 ## Publish a new version
 

@@ -14,6 +14,23 @@
   const ANSWER_MS = 4000;
   const TRIES = 4;
   const CALL_AGAIN_MS = 2000;
+  // How long to wait for the host to answer, and then for a route between the two networks.
+  const HOST_MS = 8000;
+  const ROUTE_MS = 15_000;
+  const PING_MS = 3000;
+  const REMIND_MS = 30_000; // the host repeats the full state this often, in case a guest missed something
+  // PeerJS's own list names relay servers that no longer exist, so MixRoom brings its own.
+  const ICE_SERVERS = [
+    // Tells each browser its public address, so the two can connect directly.
+    { urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+    // Passes messages on when a network blocks direct connections, as many offices do. What it carries is encrypted.
+    // This login is public by design: it only allows use of the relay's free monthly allowance.
+    {
+      urls: ['turn:global.relay.metered.ca:80', 'turns:global.relay.metered.ca:443?transport=tcp'],
+      username: '35d78c2aac879532494dee07',
+      credential: '4GuxwubQt/vJui6m',
+    },
+  ];
 
   const KEEP_MESSAGES = 100;
 
@@ -32,7 +49,7 @@
   // Registers with the introduction service under `id`.
   function openPeer(id) {
     return new Promise((ok, fail) => {
-      const peer = new globalThis.Peer(id, { debug: 0 });
+      const peer = new globalThis.Peer(id, { debug: 0, config: { iceServers: ICE_SERVERS } });
       const stop = (e) => {
         clearTimeout(timer);
         peer.destroy();
@@ -71,7 +88,7 @@
       });
       engine.addEventListener('fader', (e) => this.cast({ k: 'fader', p: e.detail.p }));
       engine.addEventListener('tick', () => this.follow());
-      setInterval(() => this.heartbeat(), 2000);
+      setInterval(() => this.heartbeat(), PING_MS);
       // Closing the tab hands the room over straight away.
       window.addEventListener('pagehide', () => this.role && this.leave());
     }
@@ -86,6 +103,7 @@
       this.link = null; // guest only: the connection to the host
       this.me = null;
       this.host = null; // last state heard from the host
+      this.sent = null; // host only: last state sent to the guests
       this.messages = []; // { id, from, name, text } or { ..., song, answer }; notices have no sender
       this.gone = new Set(); // host only: people announced as having left
       this.listSig = '';
@@ -93,6 +111,7 @@
       this.offset = 0;
       this.startedAt = null; // when the room was created, by the host's clock
       this.recovering = false;
+      this.found = false; // guest only: the host has answered, but there is no connection yet
     }
 
     changed() {
@@ -138,7 +157,10 @@
           if (session !== this.session) return;
           if (e.type === 'peer-unavailable') return this.leave('No room has that code.');
           if (e.full) return this.leave('That room is full.');
-          if (tries >= TRIES) return this.leave("Couldn't reach the host. Try again in a moment.");
+          if (e.noRoute && tries >= 2) {
+            return this.leave("Found the room, but your network and the host's can't connect. Try another network, such as a phone hotspot.");
+          }
+          if (tries >= TRIES) return this.leave("The host isn't answering. Ask if they're still online, then try again.");
         }
       }
     }
@@ -308,8 +330,9 @@
           conn.send(JSON.stringify({ t: 'history', messages: this.messages }));
           if (!back) this.post({ text: `${name} joined.` });
           this.castPeople();
+          this.sent = null;
           this.castState();
-        } else if (m.t === 'ping' && guest) conn.send(JSON.stringify({ t: 'pong', c: m.c, s: Date.now() }));
+        } else if (m.t === 'ping' && guest) conn.send(JSON.stringify({ t: 'pong', c: m.c, s: Date.now(), ...this.playhead() }));
         else if (m.t === 'bye') {
           drop();
           conn.close();
@@ -339,6 +362,14 @@
       this.changed();
     }
 
+    // Where the song is. Sent with every reply to a ping, which keeps guests in step using very little data.
+    playhead() {
+      const e = this.engine;
+      if (!e.playing || e.phase === 'idle' || e.phase === 'loading') return {};
+      return { id: e.cur.id, pos: Number(e.cur.position().toFixed(3)), rate: Number(e.cur.rate.toFixed(5)) };
+    }
+
+    // Sends the full state, but only if something other than the passing of time has changed.
     castState() {
       const e = this.engine;
       if (this.role !== 'host' || this.status !== 'on') return;
@@ -348,7 +379,7 @@
         this.cast(this.library());
       }
       const d = e.cur;
-      this.cast({
+      const state = {
         k: 'state',
         track: e.track(d.id) ?? null,
         info: e.info[d.id],
@@ -359,7 +390,15 @@
         rate: d.rate,
         playing: e.playing && e.phase !== 'loading',
         phase: e.phase,
-      });
+      };
+      const { pos, at, rate, ...rest } = state;
+      const now = performance.now();
+      const last = this.sent;
+      const rests = JSON.stringify(rest);
+      const expected = last && last.pos + (rest.playing ? ((at - last.at) / 1000) * last.rate : 0);
+      if (last && last.rests === rests && Math.abs(pos - expected) < 0.25 && now - last.when < REMIND_MS) return;
+      this.sent = { rests, pos, at, rate, when: now };
+      this.cast(state);
     }
 
     heartbeat() {
@@ -387,9 +426,10 @@
       const { peer } = this;
       const calls = [];
       let used = null; // the first call that gets through
+      const answered = () => calls.some((c) => c.peerConnection?.remoteDescription);
       await new Promise((ok, fail) => {
         const end = (fn, x) => {
-          clearTimeout(timer);
+          clearInterval(timer);
           clearInterval(again);
           peer.off('error', onError);
           for (const c of calls) if (fn === fail || c !== used) c.close();
@@ -397,7 +437,7 @@
         };
         const onError = (e) => {
           // "No such room" may be a late reply to an earlier call, so ignore it once the host has answered one.
-          if (e.type === 'peer-unavailable' && calls.some((c) => c.peerConnection?.remoteDescription)) return;
+          if (e.type === 'peer-unavailable' && answered()) return;
           end(fail, e);
         };
         const call = () => {
@@ -424,7 +464,17 @@
             if (this.link === conn && session === this.session) this.recover();
           });
         };
-        const timer = setTimeout(() => end(fail, new Error('The host did not answer.')), 8000);
+        const t0 = performance.now();
+        const timer = setInterval(() => {
+          const spent = performance.now() - t0;
+          if (answered()) {
+            if (!this.found) {
+              this.found = true;
+              this.changed();
+            }
+            if (spent > ROUTE_MS) end(fail, Object.assign(new Error('No route to the host.'), { noRoute: true }));
+          } else if (spent > HOST_MS) end(fail, new Error('The host did not answer.'));
+        }, 250);
         // The introduction service sometimes never answers a call, so keep calling.
         const again = setInterval(() => !used && call(), CALL_AGAIN_MS);
         peer.on('error', onError);
@@ -479,6 +529,7 @@
         this.pings = [...this.pings.slice(-9), { rtt, offset: m.s + rtt / 2 - Date.now() }];
         // The quickest round trip gives the most accurate clock reading.
         this.offset = this.pings.reduce((a, b) => (b.rtt < a.rtt ? b : a)).offset;
+        if (m.id && m.id === this.host?.track?.id) this.host = { ...this.host, pos: m.pos, rate: m.rate, at: m.s };
       } else if (m.t === 'people') {
         this.people = m.people;
         this.startedAt = m.startedAt ?? null;

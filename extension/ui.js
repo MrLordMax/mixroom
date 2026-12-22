@@ -545,7 +545,7 @@
     ui.copy.hidden = room.status !== 'on';
     ui.people.textContent = room.people.length
       ? `${count === 1 ? '1 person' : `${count} people`} here: ${room.people.map((p) => p.name + (p.host ? ' (host)' : '')).join(', ')}`
-      : 'Finding the room…';
+      : room.found ? 'Found the room. Connecting to the host…' : 'Finding the room…';
     ui.controls.hidden = ui.faderRow.hidden = guest;
     ui.listHead.hidden = ui.list.hidden = guest;
     ui.play.textContent = phase === 'idle' ? 'Start' : engine.playing ? 'Pause' : 'Play';
