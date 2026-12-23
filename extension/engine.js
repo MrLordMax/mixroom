@@ -17,6 +17,7 @@
 
   const SCAN_AHEAD = 60; // stop scanning once this many songs are ready to choose from
   const SCAN_FIRST = 5; // this many come before the whole waveforms
+  const SCAN_FIRST_WHOLE = 2; // the same while someone is looking at whole songs
   const KEEP_WAVES = 6;
   const OPEN = 20000; // Hz: a low-pass filter set here lets everything through
 
@@ -309,7 +310,9 @@
       this.tracks = [];
       this.rev = 0; // goes up whenever the list changes
       this.info = {}; // song id -> analysis
-      this.played = new Set();
+      this.played = new Set(); // in this round. Once nothing else is left, everything can come again.
+      this.round = 0;
+      this.done = new Set(); // played since they were put on the list, in any round
       this.failed = new Set(); // could not be played
       this.unscanned = new Set(); // could not be scanned, but may still play
       this.auto = true;
@@ -331,7 +334,9 @@
       this.scanning = null;
       this.waves = new Map(); // song id -> waveform, for the last few songs on the decks
       this.unread = new Map(); // song id -> how often reading its waveform went wrong. Three times is enough.
-      this.look = null; // set while waveforms are on screen: { next }, the id of the next song once that is decided
+      // Set while waveforms are on screen: { next, ahead, whole }. `next` is the id of the next song, once that is decided,
+      // `ahead` how many seconds still to come are in view, and `whole` whether the songs are shown from start to end.
+      this.look = null;
       this.decks = [0, 1, 2].map((i) => new Deck(this, i));
       setInterval(() => this.wake(), 100);
     }
@@ -444,14 +449,54 @@
     }
 
     // Adds a song from outside the playlist, at the top so it is scanned soon.
+    // One that has already been played gets another turn.
     add(track) {
       this.failed.delete(track.id);
       this.unscanned.delete(track.id);
-      if (!this.track(track.id)) {
+      const known = this.track(track.id);
+      if (track.id !== this.cur.id && this.done.has(track.id)) {
+        this.forget([track.id]);
+        if (known) this.emit('again', track.id);
+      }
+      if (!known) {
         this.tracks = [{ ...track, added: true }, ...this.tracks];
         this.rev++;
       }
       this.changed();
+    }
+
+    begun(id) {
+      this.played.add(id);
+      this.done.add(id);
+    }
+    // From now on these count as not played.
+    forget(ids) {
+      for (const id of ids) {
+        this.played.delete(id);
+        this.done.delete(id);
+      }
+    }
+
+    // The last song has played to its end, and there is nothing to follow it.
+    get ended() {
+      const { video, ready } = this.cur;
+      return this.phase === 'playing' && ready && !this.nextId && !this.idle.id && video.duration - video.currentTime < 0.6;
+    }
+
+    // The songs on the list that have been played and aren't needed any more. The ones on the decks still are, and so is a next
+    // song that was chosen by hand.
+    get over() {
+      const keep = new Set([this.ended ? null : this.cur.id, this.idle.id, this.queued, this.picked ? this.nextId : null]);
+      return [...this.done].filter((id) => !keep.has(id) && this.track(id));
+    }
+
+    // Takes those songs off the list. Returns their ids.
+    clearPlayed() {
+      const gone = new Set(this.over);
+      if (gone.has(this.cur.id)) this.stop();
+      this.forget(gone);
+      if (gone.size) this.setTracks(this.tracks.filter((t) => !gone.has(t.id)));
+      return [...gone];
     }
 
     // Best remaining match for the current song. Songs not yet scanned are used only as a last resort.
@@ -461,7 +506,10 @@
       if (!pool.length) return null;
       const fresh = pool.filter((t) => !this.played.has(t.id));
       if (fresh.length) pool = fresh;
-      else this.played = new Set([this.cur.id]);
+      else {
+        this.played = new Set([this.cur.id]);
+        this.round++;
+      }
       const known = pool.filter((t) => this.info[t.id]);
       if (!from || !known.length) return pool[0].id;
       return known.reduce((a, b) => (D.match(from, this.info[b.id]).score > D.match(from, this.info[a.id]).score ? b : a)).id;
@@ -486,7 +534,7 @@
         this.scanned = !t;
         // What is about to be on screen comes first. The rest of the waveforms wait until there are a few songs to choose
         // from, unless the next song is already decided.
-        const enough = !t || ready >= SCAN_FIRST || this.picked || this.phase === 'cued';
+        const enough = !t || ready >= (this.look?.whole ? SCAN_FIRST_WHOLE : SCAN_FIRST) || this.picked || this.phase === 'cued';
         const whole = enough && t?.id !== this.cur.id && t?.id !== this.nextId;
         if (await this.readWaves(deck, whole)) continue;
         if (!t) {
@@ -582,7 +630,7 @@
       const here = d.ready ? d.position() : 0;
       const there = this.phase === 'cued' ? this.cuePosition() : this.info[next]?.inAt ?? 0;
       // Changing songs takes the scanner a few seconds, so once it is there it reads well ahead.
-      const ahead = (id) => (this.decks[2].id === id ? 45 : 12);
+      const ahead = (id) => (this.decks[2].id === id ? 45 : Math.max(12, this.look.ahead));
       const soon = [[d.id, here, here + ahead(d.id)], [next, there, there + ahead(next)]];
       if (this.phase === 'cued') soon.reverse();
       for (const [id, from, to] of [...soon, ...(whole ? [[d.id, here], [next, 0], [d.id, 0]] : [])]) {
@@ -738,7 +786,7 @@
         if (run !== this.run) return;
         d.setRate(1);
         d.trim.gain.value = this.trimFor(id);
-        this.played.add(id);
+        this.begun(id);
         this.phase = 'playing';
         if (this.playing) await d.play();
         d.flat(1);
@@ -869,6 +917,11 @@
         this.turn = ((this.turn ?? 0) + 1) % 4;
         if (this.turn % 2 === 0) this.listen(this.decks[this.turn / 2]);
       }
+      const { ended } = this;
+      if (ended !== this.wasEnded) {
+        this.wasEnded = ended;
+        this.changed(); // the last song can be cleared as well now
+      }
       this.emit('tick');
       if (this.follower || !this.playing) return;
       if (this.phase === 'cued' && !this.gliding && this.timeLeft({ auto: false }) < 0.5) this.rescue();
@@ -883,13 +936,14 @@
         }
       }
       if (!this.nextId) return;
+      // The song is already over, and only now is there one to follow it.
+      if (d.video && !this.idle.id && d.position() > d.video.duration - 0.6) return void this.playNow(this.nextId);
       const left = this.timeLeft();
       if (left < PREPARE_BEFORE && !this.idle.id) this.prepare();
       // In manual mode this is only a safety net, so the room never falls silent.
       if (left < PREROLL && this.idle.ready) {
         this.mix({ at: this.ctx.currentTime + clamp(left, 0, PREROLL), secs: this.auto ? null : RESCUE });
       }
-      else if (d.video && d.position() > d.video.duration - 0.6 && !this.idle.ready && !this.idle.id) this.playNow(this.nextId);
     }
 
     // Reloads the current song if its player has stopped moving, for example after a network drop.
@@ -1357,7 +1411,7 @@
       this.cur.flat(1);
       old.flat(0);
       old.unload();
-      this.played.add(this.cur.id);
+      this.begun(this.cur.id);
       this.nextId = this.queued ?? null;
       this.picked = !!this.queued;
       this.queued = null;

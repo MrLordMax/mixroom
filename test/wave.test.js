@@ -90,3 +90,17 @@ test('a whole song is summed up in parts, and again when more of it is read', ()
   w.put(shape(cut(song(60), 30, 60)), 30);
   assert.ok(w.parts(20).slice(11, 19).every((v) => v > 0.1));
 });
+
+test('zoomed in a bar is as tall as its loudest point, zoomed out as loud as all of them together', () => {
+  const w = new Wave(1);
+  w.low[40] = 200;
+  assert.equal(w.bar(w.low, 40, 1), 200);
+  assert.equal(w.bar(w.low, 36, 8), 200);
+  const far = w.bar(w.low, 32, 32);
+  assert.ok(far > 40 && far < 70, `one hit in 32 points: ${far}`);
+  const half = w.bar(w.low, 32, 16);
+  assert.ok(half > far && half < 200, `between the two: ${half}`);
+  w.low.fill(90);
+  for (const n of [1, 8, 16, 32, 64]) assert.equal(w.bar(w.low, 0, n), 90, 'an even sound is as tall at every step');
+  assert.ok(w.bar(w.low, 90, 32) < 90, 'past the end there is nothing');
+});

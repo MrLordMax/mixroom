@@ -37,13 +37,20 @@ as the song plays, and the lights between the records show how loud each one is.
 
 The **waveforms** show both songs against the same clock, deck A above and deck B below. The red line is now, yellow is the bass,
 and the white marks are the beats. When the beats of both songs meet in the middle, they are in time. Once a song is cued you can
-drag the picture to move it by whole beats. The magnifying glass shows less time, larger. The small picture under each song's name is the
-whole song, so you can see its quiet and loud parts. MixRoom reads these ahead of time by playing the song silently at 4x speed, so
-the parts coming up next appear within seconds and a whole song takes about a quarter of its length.
+drag the picture to move it by whole beats. Scroll over the picture, or use the two magnifying glasses, to zoom: from 4 seconds across up
+to both songs from start to end. The small picture under each song's name is always the whole song, so you can see its quiet and loud
+parts. MixRoom reads these ahead of time by playing the song silently at 4x speed, so the parts coming up next appear within seconds
+and a whole song takes about a quarter of its length.
 
 To add a song that isn't in the playlist, find it in search or on your home feed.
 Then drag it onto the panel, or hover over it and click **Play next**.
 YouTube links dragged from another tab work too. Press **Mix now** to bring it in straight away.
+
+Songs that have been played are dimmed in the list. **Clear played** takes them off and leaves the rest, along with the song that is
+playing and the next one. Once every song has been played, Auto starts choosing from the whole list again, unless you clear it.
+
+**Move the panel** by dragging its top edge, to anywhere in the tab. The chat comes along, or you can drag it to a place of its own.
+Double-click the top edge to put it back. MixRoom remembers where you left it.
 
 The volume at the top, and the speaker button beside it, only change what you hear, even if you are the host. The clock shows how
 long the room has been running, or how long you have been mixing on your own.
@@ -75,10 +82,12 @@ The room panel shows who is here, and everyone can change their name at any time
 
 The host controls the music, and can press **Make manager** beside anyone's name in the chat panel to let them control it too.
 Managers can add songs, change the playlist, mix, pause and answer requests. **Remove manager** takes that back.
-Both the host and the manager need version 1.8.0 or newer. Managers see the waveforms too, from 1.10.0.
+Both the host and the manager need version 1.8.0 or newer. Managers see the waveforms too, from 1.10.0, and can clear played songs
+from 1.12.0.
 
-Everyone else can chat and request songs: drag any song onto the panel, or hover over it and
-click **Request**. The host or a manager answers each request with **Play next**, **Add to list** or **Decline**.
+Everyone else has a small panel with the song that is playing and the next one. Press **Next** to open the list of songs to come.
+They can chat and request songs: drag any song onto the panel, or hover over it and click **Request**. The host or a manager answers
+each request with **Play next**, **Add to list** or **Decline**.
 
 The host's browser runs the room, and a small room server passes the messages on. Only timing, song details, names and chat are
 sent. Each person's browser plays the songs itself.

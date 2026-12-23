@@ -42,6 +42,7 @@
 
   const KEEP_MESSAGES = 100;
   const PIECE = 150; // songs per message, so a long playlist doesn't hold up everything else
+  const SPEAKS = 2; // what this version understands. 2: songs can be taken off the list. Nothing was sent before that.
   const MAX_LIST = 5000; // songs in a playlist sent by a manager
 
   // Text from other people: one line, no control characters, limited length.
@@ -56,7 +57,7 @@
   function cleanAction(m) {
     const { do: what, id } = m;
     const song = (x) => typeof x === 'string' && /^[\w-]{11}$/.test(x);
-    if (what === 'cue' || what === 'mix') return { do: what };
+    if (what === 'cue' || what === 'mix' || what === 'clear') return { do: what };
     if (what === 'play') return { do: what, on: m.on === true };
     if (what === 'song') return song(id) ? { do: what, id } : null;
     if (what === 'add') return cleanSong(m.song) && { do: what, song: cleanSong(m.song), next: m.next === true };
@@ -146,6 +147,7 @@
         this.cast({ k: 'go', ...plan, at: this.now() + (begin - engine.ctx.currentTime) * 1000 });
       });
       engine.addEventListener('named', (e) => this.cast({ k: 'more', tracks: [e.detail] }));
+      engine.addEventListener('again', (e) => this.cast({ k: 'again', id: e.detail }));
       engine.addEventListener('jump', (e) => this.cast({ k: 'jump', ...e.detail }));
       engine.addEventListener('fader', (e) => this.cast({ k: 'fader', p: e.detail.p }));
       engine.addEventListener('tick', () => this.follow());
@@ -533,7 +535,7 @@
       if (!this.seats.includes(id)) this.seats.push(id);
       for (const [c, g] of this.guests) if (g.id === id) this.guests.delete(c); // their old, broken connection
       const name = cleanName(m.name);
-      const guest = { id, name, proven, heard: performance.now(), recent: [], actions: [], has: null };
+      const guest = { id, name, proven, speaks: Number(m.speaks) || 1, heard: performance.now(), recent: [], actions: [], has: null };
       this.guests.set(conn, guest);
       conn.send(JSON.stringify({ t: 'welcome' }));
       // After a change of host, people already have the list.
@@ -599,10 +601,25 @@
       const send = (k, tracks, top = false) => {
         const info = Object.fromEntries(tracks.filter((t) => e.info[t.id]).map((t) => [t.id, e.info[t.id]]));
         const played = idsOf(tracks).filter((id) => e.played.has(id));
-        conn.send(JSON.stringify({ k, tracks, info, played, size: e.tracks.length, ...(top && { top }) }));
+        const before = idsOf(tracks).filter((id) => e.done.has(id) && !e.played.has(id)); // in an earlier round
+        const m = { k, tracks, info, played, size: e.tracks.length };
+        if (before.length) m.before = before;
+        if (k === 'library') m.round = e.round;
+        if (top) m.top = top;
+        conn.send(JSON.stringify(m));
       };
       while (this.guests.get(conn) === guest && conn.open) {
         const want = e.tracks;
+        if (guest.has && guest.speaks >= 2) {
+          // Songs that are no longer on the list. If hardly any are left, sending those again is shorter.
+          const on = new Set(idsOf(want));
+          const left = guest.has.filter((id) => on.has(id));
+          const gone = guest.has.filter((id) => !on.has(id));
+          if (gone.length && gone.length < left.length * 10) {
+            for (let i = 0; i < gone.length; i += PIECE * 5) conn.send(JSON.stringify({ k: 'less', ids: gone.slice(i, i + PIECE * 5), size: want.length }));
+            guest.has = left;
+          }
+        }
         const { has } = guest;
         // Songs are nearly always added above or below the ones already there.
         const at = !has ? -1 : has.length ? want.findIndex((t) => t.id === has[0]) : 0;
@@ -665,6 +682,8 @@
         beats: e.beats,
         style: e.style,
         decided: e.decided,
+        clear: e.over.length,
+        round: e.round,
       };
       const { pos, at, rate, ...rest } = state;
       const now = performance.now();
@@ -789,7 +808,7 @@
 
     greet(conn) {
       const list = fingerprint(idsOf(this.engine.tracks));
-      conn.send(JSON.stringify({ t: 'hello', id: this.me, key: this.key, name: this.name, list }));
+      conn.send(JSON.stringify({ t: 'hello', id: this.me, key: this.key, name: this.name, list, speaks: SPEAKS }));
     }
 
     listen(conn, session, ok, fail) {
@@ -892,26 +911,46 @@
 
     onCast(m) {
       const e = this.engine;
+      // Which songs of a piece of the list have been played.
+      const mark = () => {
+        e.forget(idsOf(m.tracks).filter((id) => id !== e.cur.id));
+        for (const id of m.played ?? []) e.begun(id);
+        for (const id of m.before ?? []) e.done.add(id);
+        e.round = m.round ?? e.round;
+      };
       if (m.k === 'state') {
         this.learn(m.track, m.info);
+        if (m.round !== undefined && m.round !== e.round) {
+          e.played = new Set([e.cur.id]); // the host has started on the list again
+          e.round = m.round;
+        }
         this.host = m;
         this.follow();
         this.changed();
       } else if (m.k === 'library') {
-        e.setTracks(m.tracks);
-        this.listSize = m.size ?? m.tracks.length;
         Object.assign(e.info, m.info);
-        for (const id of m.played) e.played.add(id);
+        mark();
+        this.listSize = m.size ?? m.tracks.length;
+        e.setTracks(m.tracks);
       } else if (m.k === 'more') {
         // More of the list, or a song whose name has become known.
         const piece = m.tracks.map((t) => Object.assign(e.track(t.id) ?? {}, t));
         Object.assign(e.info, m.info);
-        for (const id of m.played ?? []) e.played.add(id);
         if (m.size === undefined) return e.changed();
+        mark();
         this.listSize = m.size;
         const ids = new Set(idsOf(piece));
         const rest = e.tracks.filter((t) => !ids.has(t.id));
         e.setTracks(m.top ? [...piece, ...rest] : [...rest, ...piece]);
+      } else if (m.k === 'less') {
+        // This player may be a moment behind. What is on its decks stays.
+        const gone = new Set(m.ids.filter((id) => id !== e.cur.id && id !== e.idle.id));
+        e.forget(gone);
+        this.listSize = m.size;
+        e.setTracks(e.tracks.filter((t) => !gone.has(t.id)));
+      } else if (m.k === 'again') {
+        e.forget([m.id]);
+        e.changed();
       } else if (m.k === 'info') e.info[m.id] = m.info;
       else if (m.k === 'prepare') {
         this.learn(m.track, m.info);

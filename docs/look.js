@@ -12,18 +12,21 @@
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    .dock { position: fixed; z-index: 2147483000; top: 72px; right: 16px; bottom: 88px; display: flex; flex-direction: row-reverse;
-      align-items: flex-end; gap: 10px; pointer-events: none; }
+    /* The whole tab. ui.js puts the panel and the chat where they belong in it. */
+    .dock { position: fixed; z-index: 2147483000; inset: 0; pointer-events: none; }
     .dock, .players { font: 14px/1.4 var(--read); color: var(--text); color-scheme: dark; }
 
     /* ---- the case ---- */
-    .panel { position: relative; width: 360px; height: 100%; display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
+    .panel { position: absolute; width: 360px; height: calc(100% - var(--free)); display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
       user-select: none; border-radius: 16px;
       background: var(--metal), linear-gradient(#2d2d32, #222226 60px, #1b1b1e 46%, #161618);
       box-shadow: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff0d, 0 0 0 1px #08080a, 0 2px 5px #0009, 0 18px 50px #000b;
       animation: open .26s var(--ease); }
     @keyframes open { from { opacity: 0; transform: translateY(8px); } }
-    header { display: flex; align-items: center; gap: 8px; height: var(--head); padding: 0 8px 0 14px; }
+    header { position: relative; display: flex; align-items: center; gap: 8px; height: var(--head); padding: 0 8px 0 14px; cursor: grab; touch-action: none; }
+    header:active { cursor: grabbing; }
+    /* ridges to hold it by */
+    header::before { content: ''; position: absolute; left: 50%; top: 4px; width: 34px; height: 5px; margin-left: -17px; background: repeating-linear-gradient(#ffffff38 0 1px, #000a 1px 2px, #0000 2px 4px); }
     header, footer, .names, .write { flex-shrink: 0; }
     header b { flex: 1; min-width: 0; font: 600 17px/1 var(--print); text-shadow: 0 -1px 0 #000a; }
     .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
@@ -88,6 +91,7 @@
       background: linear-gradient(#29292c, #0d0d0f 14%, #131316 78%, #050506); box-shadow: inset 0 1px 0 #ffffff2b, 0 1px 3px #000c; }
     .code.wait { font: 500 13px/23px var(--print); letter-spacing: 0; }
     .here { margin-top: 0; line-height: 15px; }
+    .who { display: flex; align-items: center; gap: 8px; }
     .badge { display: inline-block; min-width: 16px; margin: -2px -4px -2px 6px; padding: 0 4px; font: 700 11px/16px var(--print); text-align: center; color: var(--ink); background: var(--lit); border-radius: 8px; box-shadow: 0 0 8px #ffd23f66; }
 
     /* ---- the turntables ---- */
@@ -149,6 +153,8 @@
     .status::before { content: ''; flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: #45454b; }
     .status.on::before { background: var(--lit); box-shadow: 0 0 6px var(--lit); }
     .status button { width: 26px; height: 24px; }
+    .status button:disabled { color: #4d4d54; }
+    .zoom { display: flex; margin-left: -4px; }
 
     /* ---- the controls ---- */
     .desk { padding: var(--gap) 14px 0; display: grid; gap: var(--gap); }
@@ -215,6 +221,7 @@
     .song:focus-visible { outline-offset: -2px; }
     .song .t { font-size: 13.5px; }
     .song .dim { font-size: 11.5px; }
+    .rows div.song { cursor: default; }
     .song .n { flex-shrink: 0; text-align: right; font-family: var(--print); font-variant-numeric: tabular-nums; }
     .song.now .t, .song.next .t, .song.now .n div + div, .song.next .n div + div { color: var(--lit); }
     .song.now { background: #ffd23f12; }
@@ -240,7 +247,7 @@
     .hoveradd { position: fixed; z-index: 2147482999; }
 
     /* ---- chat ---- */
-    .chat { width: 300px; height: min(480px, 100%); }
+    .chat { width: 300px; height: min(480px, calc(100% - var(--free))); }
     .names { padding: 0 14px 10px; }
     .people { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 3px; margin-bottom: 6px; max-height: 76px; overflow-y: auto; }
     .people span { max-width: 100%; padding: 0 9px; font: 500 12px/22px var(--print); border-radius: 6px; background: linear-gradient(#35353a, #2a2a2e); box-shadow: inset 0 1px 0 #ffffff24, 0 1px 2px #0008; }
@@ -271,22 +278,60 @@
     .write button { height: 34px; }
 
     /* ---- the YouTube players ---- */
-    .players { position: fixed; z-index: 2147483000; left: 16px; bottom: 88px; display: flex; gap: 8px; padding: 8px; border-radius: 16px; background: linear-gradient(#2d2d32, #1b1b1e); box-shadow: inset 0 1px 0 #ffffff30, 0 0 0 1px #08080a, 0 18px 50px #000b; }
-    .players.away { left: -3000px; }
+    .players { position: fixed; z-index: 2147482998; left: 16px; bottom: 88px; display: flex; gap: 8px; padding: 8px; border-radius: 16px; background: linear-gradient(#2d2d32, #1b1b1e); box-shadow: inset 0 1px 0 #ffffff30, 0 0 0 1px #08080a, 0 18px 50px #000b; }
+    .players.right { left: auto; right: 16px; }
+    .players.away { left: -3000px; right: auto; }
     .players iframe { width: 340px; height: 440px; border: 0; border-radius: 8px; background: #000; }
     .players iframe:last-child { display: none; }
 
     /* ---- sizes ---- */
-    .dock { --head: 48px; --gap: 9px; --size: 98px; --show: 80px; --wave: 100px; --count: 32px; --songs: 146px; }
-    @media (max-height: 860px) { .dock { top: 8px; bottom: 8px; --size: 94px; --show: 72px; --wave: 92px; } .dock:not(.listen) .by { display: none; } }
+    .dock { --free: 160px; --head: 48px; --gap: 9px; --size: 98px; --show: 80px; --wave: 100px; --count: 32px; --songs: 146px; }
+    @media (max-height: 860px) { .dock { --free: 16px; --size: 94px; --show: 72px; --wave: 92px; } .dock:not(.listen) .by { display: none; } }
     @media (max-height: 760px) { .dock { --head: 44px; --gap: 8px; --size: 84px; --show: 60px; --wave: 84px; --count: 28px; --songs: 92px; } }
     @media (max-height: 640px) { .dock { --size: 72px; --show: 48px; --wave: 74px; } .dock:not(.listen) .meters { display: none; } }
-    /* Guests only listen and chat, so their panel is as short as it can be, with the chat below it. */
-    .dock.listen { --size: 98px; --show: 94px; flex-direction: column; align-items: stretch; width: 360px; }
-    .listen .panel { height: auto; flex: 0 1 auto; }
-    .listen .screen { margin-bottom: 8px; }
-    .listen .chat { width: auto; height: auto; flex: 1 1 200px; max-height: 560px; }
-    @media (max-width: 760px) { .dock:not(.listen) .chat { position: absolute; right: 0; bottom: 0; z-index: 1; } }
+
+    /* ---- for guests ---- */
+    /* They only listen and chat, so theirs is as small as it can be: one record, half behind the screen. It changes with the song. */
+    .dock.listen { --head: 40px; --size: 76px; --count: 24px; }
+    .listen .panel { width: 320px; height: auto; max-height: calc(100% - 16px); }
+    .listen header svg:first-child { width: 24px; height: 24px; }
+    .listen header b { font-size: 15px; }
+    .listen .volume input { width: 84px; }
+    .listen .body { display: grid; grid-template-columns: 56px minmax(0, 1fr); }
+    .listen .body > * { grid-column: 1 / -1; }
+    .listen .room { padding-bottom: 8px; }
+    .listen .who { margin-top: 5px; }
+    .listen .here { flex: 1; min-width: 0; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+    .listen .clock { flex-shrink: 0; }
+    .listen .booth { grid-column: 1; height: var(--size); margin: 10px 0 0 14px; }
+    .listen .middle, .listen .tag, .listen .arm, .listen .about .cut, .listen footer:not(.update) { display: none; }
+    .listen .deck { position: absolute; left: 0; top: 0; opacity: 0; transition: opacity .6s; }
+    .listen .track { grid-area: 1 / 1; display: grid; grid-template: 'name name' 'by time' 'bar bar' / minmax(0, 1fr) auto; column-gap: 8px; opacity: 0; visibility: hidden; transition: opacity .6s, visibility .6s; }
+    .listen .deck.shown, .listen .track.shown { opacity: 1; visibility: visible; }
+    .listen .screen { grid-column: 2; margin: 10px 12px 0 14px; padding: 8px 10px 0; box-shadow: inset 0 0 0 1px #000, inset 0 0 0 2px #ffffff12, inset 0 2px 8px #000, -5px 0 12px #000a, 0 1px 0 #ffffff1c; }
+    .listen .tracks { grid-template-columns: minmax(0, 1fr); }
+    .listen .name { grid-area: name; }
+    .listen .by { grid-area: by; }
+    .listen .track:last-child .by { text-align: left; }
+    .listen .about { display: contents; }
+    .listen .bar { grid-area: bar; margin: 5px 0 1px; }
+    .listen .status { min-height: 24px; padding: 0; }
+    .soon { display: flex; align-items: center; gap: 4px; padding: 9px 8px 8px 12px; }
+    .soon > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; text-align: left; line-height: 18px; }
+    .soon > button:disabled { color: var(--dim); }
+    .soon .dim { flex-shrink: 0; font-weight: 400; }
+    .soon .icon { margin-left: -3px; color: var(--dim); transition: transform .2s var(--ease); }
+    .soon [aria-expanded=true] .icon { transform: rotate(180deg); }
+    .listen .count { padding-top: 0; margin-top: -4px; }
+    .listen .list { height: min(var(--rows), 202px); min-height: 0; margin-bottom: 8px; }
+    .listen .chat { width: 320px; height: 264px; }
+    /* The panel lists who is here, so the chat has room for the name field at the top and for more messages. */
+    .listen .names { position: absolute; top: 7px; right: 40px; padding: 0; box-shadow: none; }
+    .listen .people { display: none; }
+    .listen .names span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .listen .names label::before { content: 'You'; }
+    .listen .names input { width: 104px; height: 26px; }
+    .listen .log { margin-top: 0; }
     @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
   `;
 
@@ -311,6 +356,7 @@
     start: ['M6 6v12', 'M18 6.5v11L9.5 12Z'],
     closer: [`${LENS}M10.5 7.8v5.4`],
     further: [LENS],
+    open: ['M7 10l5 5 5-5'],
     players: ['M3.5 5h17v11.5h-17ZM8.5 20h7'],
     record: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6M6.6 12A5.4 5.4 0 0 1 12 6.6'],
     list: ['M4 6h13M4 11h13M4 16h6M17 14v6.5M13.7 17.2h6.6'],

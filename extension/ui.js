@@ -5,7 +5,7 @@
   const { icon, art } = Look;
   const engine = new globalThis.MixEngine();
   const room = new globalThis.MixRoomLink(engine);
-  const settings = { name: '' };
+  const settings = { name: '', zoom: 2 };
 
   function h(tag, props = {}, ...kids) {
     const el = document.createElement(tag);
@@ -59,19 +59,20 @@
       h('button', { className: 'main', onclick: create }, 'Create room')));
   ui.code = h('div', { className: 'code' });
   ui.people = h('div', { className: 'here dim cut' });
+  ui.who = h('div', { className: 'who' }, ui.people);
   ui.copy = h('button', { 'aria-label': 'Copy code', title: 'Copy the room code', onclick: copyCode }, 'Copy');
   ui.chatButton = h('button', { onclick: () => openChat(chat.hidden) }, 'Chat');
   ui.roomOn = h('div', {},
     h('div', { className: 'row' }, h('div', { className: 'grow' }, ui.code), ui.chatButton, ui.copy, h('button', { onclick: () => room.leave() }, 'Leave')),
-    ui.people);
+    ui.who);
 
   ui.decks = [new Look.Deck(), new Look.Deck(true)];
   ui.clock = new Look.Clock();
   ui.timer = h('span', { className: 'timer unseen', role: 'timer' });
   ui.meters = h('canvas', { className: 'meters', 'aria-hidden': 'true' });
-  const booth = h('div', { className: 'booth' }, ui.decks[0].el,
-    h('div', { className: 'middle' }, h('div', { className: 'clock', title: 'How long this session has been running' }, ui.clock.el, ui.timer), ui.meters),
-    ui.decks[1].el);
+  ui.session = h('div', { className: 'clock', title: 'How long this session has been running' }, ui.clock.el, ui.timer);
+  ui.middle = h('div', { className: 'middle' }, ui.session, ui.meters);
+  const booth = h('div', { className: 'booth' }, ui.decks[0].el, ui.middle, ui.decks[1].el);
 
   ui.tracks = ['A', 'B'].map((name) => {
     const c = {
@@ -84,11 +85,13 @@
   });
   ui.wave = h('canvas', {
     role: 'img', 'aria-label': 'Waveforms of both songs. The red line is now.',
-    title: 'Deck A is above and deck B below. Yellow is the bass, and the white marks are the beats. After Cue, drag this to move the next song.',
+    title: 'Deck A is above and deck B below. Yellow is the bass, and the white marks are the beats. Scroll here to zoom. After Cue, drag this to move the next song.',
   });
   ui.waves = h('div', { className: 'waves' }, ui.wave);
   ui.hint = h('div', { className: 'grow' });
-  ui.zoom = h('button', { className: 'plain', onclick: () => save({ zoom: !settings.zoom }) });
+  ui.further = h('button', { className: 'plain', 'aria-label': 'Zoom out', title: 'Zoom out, up to the whole song', onclick: () => zoomBy(1) }, icon('further'));
+  ui.closer = h('button', { className: 'plain', 'aria-label': 'Zoom in', title: 'Zoom in', onclick: () => zoomBy(-1) }, icon('closer'));
+  ui.zoom = h('div', { className: 'zoom' }, ui.further, ui.closer);
   ui.status = h('div', { className: 'status' }, ui.hint, ui.zoom);
 
   ui.lamps = ['A', 'B'].map((name) => h('span', { className: 'lamp', 'aria-hidden': 'true' }, name));
@@ -115,9 +118,16 @@
     ui.jumps,
     h('div', { className: 'row' }, h('label', { className: 'pick' }, 'Length', ui.beats), h('label', { className: 'pick' }, 'Style', ui.style)));
 
+  // For guests: what comes next, and a button for the songs after it.
+  ui.next = h('span', { className: 'grow cut' });
+  ui.more = h('span', { className: 'dim' });
+  ui.soonButton = h('button', { onclick: () => save({ soon: !settings.soon }) }, h('span', { className: 'dim' }, 'Next'), ui.next, ui.more, icon('open', 16));
+  ui.soon = h('div', { className: 'soon', hidden: true }, ui.soonButton);
+
   ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
-  ui.count = h('div', { className: 'dim grow' });
-  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.usePage);
+  ui.clear = h('button', { hidden: true, onclick: () => control({ do: 'clear' }) }, 'Clear played');
+  ui.count = h('div', { className: 'dim grow cut' });
+  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.usePage, ui.clear);
   ui.rows = h('div', { className: 'rows' });
   ui.empty = h('div', { className: 'empty dim' }, icon('list', 24), 'Open a playlist, or drag songs here from anywhere on YouTube Music.');
   ui.list = h('div', { className: 'list', onscroll: () => renderRows() }, ui.rows, ui.empty);
@@ -126,22 +136,22 @@
   ui.showPlayers = h('button', { className: 'plain', onclick: () => ((ui.wantPlayers = !ui.wantPlayers), quick()) }, icon('players', 16));
   ui.footer = h('footer', {}, ui.version, ui.showPlayers);
 
+  ui.body = h('div', { className: 'body' },
+    h('div', { className: 'room' }, ui.roomOff, ui.roomOn),
+    booth,
+    h('div', { className: 'screen' }, h('div', { className: 'tracks' }, ui.tracks.map((c) => c.el)), ui.waves, ui.status),
+    ui.desk, ui.soon, ui.listHead, ui.list);
   const panel = h('div', { className: 'panel', role: 'region', 'aria-label': 'MixRoom', hidden: true },
     h('header', {}, Look.logo(), h('b', {}, 'MixRoom'), ui.loud,
       h('button', { className: 'plain', 'aria-label': 'Close panel', title: 'Close', onclick: () => (panel.hidden = true) }, icon('close'))),
-    h('div', { className: 'body' },
-      h('div', { className: 'room' }, ui.roomOff, ui.roomOn),
-      booth,
-      h('div', { className: 'screen' }, h('div', { className: 'tracks' }, ui.tracks.map((c) => c.el)), ui.waves, ui.status),
-      ui.desk, ui.listHead, ui.list),
-    ui.footer, ui.note);
+    ui.body, ui.footer, ui.note);
 
   // ---- chat, dropping songs in, and the players ----
 
   ui.headcount = h('b', {});
   ui.names = h('div', { className: 'people' });
   ui.rename = h('input', {
-    maxLength: 24,
+    maxLength: 24, title: 'Your name in this room. You can change it here.',
     onchange: () => {
       const name = ui.rename.value.trim();
       if (name) {
@@ -189,11 +199,17 @@
   // ---- chat ----
 
   let unread = 0;
-  function openChat(open) {
+  function showChat(open) {
+    if (chat.hidden === !open) return;
     chat.hidden = !open;
+    front = chat;
+    requestAnimationFrame(place); // by then the panel is as tall as it will be
+  }
+  function openChat(open) {
+    showChat(open);
     if (open) unread = 0;
     renderChat();
-    render();
+    save({ chat: open }); // someone who closes it wants it closed in the next room too
     if (open) ui.log.scrollTop = ui.log.scrollHeight;
   }
 
@@ -272,6 +288,7 @@
     if (m.do === 'add') return addTrack(m.song, m.next);
     if (m.do === 'list') return useList(m.tracks);
     if (m.do === 'answer') return answer(m.id, m.answer);
+    if (m.do === 'clear') return clearPlayed();
     if (m.do === 'fader') {
       // A late message must not move the fader of the mix after it.
       if (m.id === engine.idle.id) engine.setFader(engine.live === 0 ? m.p : 1 - m.p);
@@ -286,8 +303,10 @@
 
   room.addEventListener('control', async ({ detail: { name, action, reply } }) => {
     try {
+      const { rev } = engine;
       const text = await run(action);
       if (text) reply(text);
+      if (action.do === 'clear' && engine.rev !== rev) note(`${name} cleared the played songs.`);
       if (action.do === 'add') note(`${name} added "${action.song.title}".`);
       if (action.do === 'list') note(`${name} changed the playlist.`);
     } catch (e) {
@@ -424,10 +443,15 @@
     if (!track) return;
     hovered.draggable = true;
     ui.hoverAdd.textContent = !canMix() ? 'Request' : shown().phase === 'idle' ? 'Play in MixRoom' : 'Play next';
+    // At the right end of the song, or as far to the right as the panel and the chat leave free.
     const row = hovered.getBoundingClientRect();
-    const right = Math.min(row.right, dock.getBoundingClientRect().left) - 12;
-    ui.hoverAdd.style.left = `${right - ui.hoverAdd.offsetWidth}px`;
-    ui.hoverAdd.style.top = `${row.top + (Math.min(row.height, 64) - ui.hoverAdd.offsetHeight) / 2}px`;
+    const { offsetWidth: w, offsetHeight: height } = ui.hoverAdd;
+    const top = row.top + (Math.min(row.height, 64) - height) / 2;
+    let left = row.right - 12 - w;
+    const boxes = [panel, chat].map((x) => x.getBoundingClientRect()).filter((b) => b.width && b.top < top + height && b.bottom > top);
+    for (const b of boxes.sort((a, z) => z.left - a.left)) if (b.left < left + w && b.right > left) left = b.left - 12 - w;
+    ui.hoverAdd.style.left = `${Math.max(row.left, left)}px`;
+    ui.hoverAdd.style.top = `${top}px`;
   });
   window.addEventListener('scroll', () => (ui.hoverAdd.hidden = true), true);
   document.addEventListener('dragstart', (e) => {
@@ -525,27 +549,45 @@
 
   let source = null;
   let rowCount = 0; // rows on the page when it was last read
+  const cleared = new Set(); // songs taken off the list after they were played. The page still has them.
   function loadPage(force) {
     const list = pageList();
     if (!list || (engine.follower && !(force && room.manager))) return;
     const rows = pageRows();
     if (!force && list === source && rows.length === rowCount) return;
     rowCount = rows.length;
-    const tracks = readPage(rows);
-    if (tracks.length < 2) return force && note('No songs found on this page yet.');
-    if (room.manager) return control({ do: 'list', tracks });
+    const found = readPage(rows);
+    if (found.length < 2) return force && note('No songs found on this page yet.');
+    if (room.manager) return control({ do: 'list', tracks: found });
     // Long playlists load more rows as the page scrolls, so keep adding them.
+    const more = !force && list === source;
+    const tracks = more ? found.filter((t) => !cleared.has(t.id)) : found;
     const own = engine.tracks.filter((t) => t.added);
     const listed = engine.tracks.length - own.length;
-    const grew = list === source && tracks.length > listed + own.filter((t) => tracks.some((x) => x.id === t.id)).length;
-    if (!force && !grew && listed) return;
+    if (more ? tracks.length <= listed + own.filter((t) => tracks.some((x) => x.id === t.id)).length : !force && listed) return;
     useList(tracks);
     source = list;
+  }
+
+  // Takes the songs that have been played off the list.
+  function clearPlayed() {
+    const gone = engine.clearPlayed();
+    for (const id of gone) cleared.add(id);
+    return !gone.length ? 'No songs to clear yet.' : gone.length === 1 ? 'Cleared 1 played song.' : `Cleared ${gone.length} played songs.`;
+  }
+
+  // The button for using the playlist on the page. Not needed while its songs are on the list, apart from the ones on the decks.
+  function offerPage() {
+    if (!canMix()) return;
+    const list = pageList();
+    const used = () => list === source && engine.tracks.some((t) => !t.added && t.id !== engine.cur.id && t.id !== engine.idle.id);
+    ui.usePage.hidden = !list || (!room.manager && (engine.follower || used()));
   }
 
   // Swaps the playlist, keeping songs added by hand and the ones already on the decks.
   function useList(tracks) {
     source = null; // a manager's playlist isn't the one on this page
+    for (const t of tracks) cleared.delete(t.id);
     const listed = new Set(tracks.map((t) => t.id));
     const onDeck = (t) => !listed.has(t.id) && (t.id === engine.cur.id || t.id === engine.idle.id);
     const keep = engine.tracks.filter((t) => t.added || onDeck(t)).map((t) => ({ ...t, added: true }));
@@ -553,7 +595,7 @@
   }
   setInterval(() => {
     loadPage(false);
-    ui.usePage.hidden = !pageList() || (!room.manager && (engine.follower || pageList() === source));
+    offerPage();
   }, 1500);
 
   // ---- drawing ----
@@ -590,29 +632,43 @@
     if (atEnd) ui.log.scrollTop = ui.log.scrollHeight; // a longer list leaves less room for the chat
   }
 
+  // For a guest: the host's next song, and then the others that haven't been played in this round.
+  function upcoming() {
+    const { next, track } = room.host ?? {};
+    const rest = engine.tracks.filter((t) => t.id !== next?.id && t.id !== track?.id && t.id !== engine.cur.id && !engine.played.has(t.id));
+    return next ? [next, ...rest] : rest;
+  }
+
   // Only the songs in view are drawn, so a playlist of thousands is as quick as a short one.
   const ROW = 46;
   let rowsSig = '';
   function renderRows() {
-    const { tracks, cur, info, played } = engine;
+    const guest = !canMix();
+    const { cur, info, done } = engine;
+    const tracks = guest ? upcoming() : engine.tracks;
     const from = info[cur.id];
-    const { nextId } = shown();
+    const { nextId } = guest ? { nextId: room.host?.next?.id } : shown();
     const first = Math.max(0, Math.floor(ui.list.scrollTop / ROW) - 6);
     const last = Math.ceil((ui.list.scrollTop + ui.list.clientHeight) / ROW) + 6;
     const rows = tracks.slice(first, last).map((t) => {
+      if (guest) return [t.id, t.title, t.artist, t.id === nextId ? 'next' : '', '', t.id === nextId ? 'Next' : ''];
       const m = from && info[t.id] && t.id !== cur.id ? D.match(from, info[t.id]) : null;
-      const state = t.id === cur.id ? 'now' : t.id === nextId ? 'next' : played.has(t.id) ? 'done' : '';
-      const tag = state === 'now' ? 'Playing' : state === 'next' ? 'Next' : m ? `${Math.round(m.score * 100)}% match` : '';
+      const state = t.id === cur.id ? 'now' : t.id === nextId ? 'next' : done.has(t.id) ? 'done' : '';
+      const tag = { now: 'Playing', next: 'Next', done: 'Played' }[state] ?? (m ? `${Math.round(m.score * 100)}% match` : '');
       return [t.id, t.title, t.artist, state, facts(t.id), tag];
     });
-    const sig = JSON.stringify([first, tracks.length, rows]);
+    const sig = JSON.stringify([guest, first, tracks.length, rows]);
     if (sig === rowsSig) return;
     rowsSig = sig;
+    ui.list.style.setProperty('--rows', `${tracks.length * ROW}px`);
     ui.rows.style.height = `${tracks.length * ROW}px`;
-    ui.rows.replaceChildren(...rows.map(([id, title, artist, state, about, tag], i) =>
-      h('button', { className: `song ${state}`, style: `top:${(first + i) * ROW}px`, title: 'Play this next', onclick: () => control({ do: 'song', id }) },
-        art(id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, title), h('div', { className: 'dim cut' }, artist)),
-        h('div', { className: 'n dim' }, h('div', {}, about || '\u2013'), h('div', {}, tag)))));
+    ui.rows.replaceChildren(...rows.map(([id, title, artist, state, about, tag], i) => {
+      const song = { className: `song ${state}`, style: `top:${(first + i) * ROW}px` };
+      const parts = [art(id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, title), h('div', { className: 'dim cut' }, artist))];
+      if (guest) return h('div', song, parts, tag && h('div', { className: 'n dim' }, h('div', {}), h('div', {}, tag)));
+      return h('button', { ...song, title: 'Play this next', onclick: () => control({ do: 'song', id }) }, parts,
+        h('div', { className: 'n dim' }, h('div', {}, about || '\u2013'), h('div', {}, tag)));
+    }));
   }
 
   // Remembers the room, so whoever created it is still its owner after a refresh.
@@ -630,15 +686,16 @@
 
   let wasOn = false;
   let wasManager = false;
+  let wasGuest = false;
   function render() {
     const inRoom = room.status === 'on';
     if (inRoom) keepRoom();
     if (inRoom && !wasOn) {
-      chat.hidden = false;
+      showChat(settings.chat !== false);
       ui.rename.value = room.name;
     }
     if (!room.role) {
-      chat.hidden = true;
+      showChat(false);
       unread = 0;
     }
     // Losing the connection for a moment keeps the chat as it was.
@@ -655,7 +712,14 @@
     ui.chatButton.replaceChildren('Chat', ...(unread ? [h('span', { className: 'badge' }, String(unread))] : []));
     ui.chatButton.setAttribute('aria-expanded', !chat.hidden);
     const guest = !canMix();
-    dock.classList.toggle('listen', guest);
+    if (guest !== wasGuest) {
+      wasGuest = guest;
+      dock.classList.toggle('listen', guest);
+      // In the small panel for guests, two things have another place.
+      if (guest) ui.who.append(ui.session);
+      else ui.middle.prepend(ui.session);
+      (guest ? ui.soon : ui.footer).append(ui.showPlayers);
+    }
     const now = shown();
     const { phase } = now;
     ui.roomOff.hidden = !!room.role;
@@ -666,7 +730,9 @@
     ui.people.textContent = room.people.length
       ? `${count === 1 ? '1 person' : `${count} people`} here: ${room.people.map((p) => p.name + (p.host ? ' (host)' : p.manager ? ' (manager)' : '')).join(', ')}`
       : room.found ? 'Found the room. Connecting to the host…' : 'Finding the room…';
-    ui.desk.hidden = ui.listHead.hidden = ui.list.hidden = guest;
+    ui.people.title = ui.people.textContent;
+    ui.desk.hidden = guest;
+    ui.soon.hidden = !guest;
     face(ui.play, now.playing ? 'pause' : 'play', phase === 'idle' ? 'Start' : now.playing ? 'Pause' : 'Play', true);
     ui.play.classList.toggle('go', phase === 'idle' && engine.tracks.length > 0);
     const canStart = phase === 'playing' && engine.tracks.length >= 2;
@@ -684,7 +750,8 @@
     ui.volume.style.setProperty('--v', `${ui.volume.value}%`);
     ui.loud.classList.toggle('silent', silent);
     face(ui.mute, silent ? 'silent' : 'sound', silent ? 'Unmute' : 'Mute');
-    face(ui.zoom, settings.zoom ? 'further' : 'closer', settings.zoom ? 'Zoom out' : 'Zoom in');
+    ui.further.disabled = whole();
+    ui.closer.disabled = !settings.zoom;
 
     const next = room.role === 'guest' ? room.host?.next : engine.track(engine.nextId);
     ui.tracks.forEach((c, i) => {
@@ -699,10 +766,32 @@
       put(c.facts, (t && facts(t.id)) || '\u00a0');
     });
 
-    if (!guest) {
+    if (guest) {
+      const list = upcoming();
+      const more = list.length - (room.host?.next ? 1 : 0);
+      put(ui.next, room.host?.next?.title ?? (more ? 'Not decided yet' : 'Nothing yet'));
+      put(ui.more, more ? `${more} more` : '');
+      const open = !!settings.soon && more > 0;
+      ui.soonButton.disabled = !more;
+      ui.soonButton.title = more ? (open ? 'Hide the songs to come' : 'Show the songs to come') : '';
+      ui.soonButton.setAttribute('aria-expanded', open);
+      ui.soonButton.lastChild.toggleAttribute('hidden', !more);
+      ui.listHead.hidden = ui.list.hidden = !open;
+      ui.usePage.hidden = ui.clear.hidden = ui.empty.hidden = true;
+      put(ui.count, room.host?.auto === false ? 'In any order. The host chooses the next one.' : 'In any order. The best match plays next.');
+      if (open) renderRows();
+    } else {
+      ui.listHead.hidden = ui.list.hidden = false;
+      const { length } = engine.tracks;
       const scanned = engine.tracks.reduce((n, t) => n + (engine.info[t.id] ? 1 : 0), 0);
-      ui.count.textContent = engine.tracks.length ? `${engine.tracks.length} songs, ${scanned} scanned` : 'No songs yet';
-      ui.empty.hidden = engine.tracks.length > 0;
+      put(ui.count, !length ? 'No songs yet' : scanned < length ? `${scanned} of ${length} scanned` : length === 1 ? '1 song' : `${length} songs`);
+      ui.empty.hidden = length > 0;
+      offerPage();
+      // Hosts before 1.12.0 don't say how many can be cleared, because they can't do it.
+      const over = room.manager ? room.host?.clear : engine.over.length;
+      ui.clear.hidden = !length || over === undefined;
+      ui.clear.disabled = !over;
+      ui.clear.title = !over ? 'Takes songs off the list once they have been played' : over === 1 ? 'Takes 1 played song off the list' : `Takes ${over} played songs off the list`;
       renderRows();
     }
     showTimer();
@@ -741,6 +830,8 @@
       // Lit while it can be heard, so both are during a mix.
       const heard = phase !== 'idle' && (i === 0 ? engine.fade < 0.99 : engine.fade > 0.01);
       for (const el of [c.el, ui.decks[i].el, ui.lamps[i]]) el.classList.toggle('live', heard);
+      // Guests see one of the two: the one that is louder.
+      for (const el of [c.el, ui.decks[i].el]) el.classList.toggle('shown', i === Math.round(engine.fade));
       c.fill.style.width = `${(part ?? 0) * 100}%`;
       put(c.time, at === null ? '' : `${clock(at)} / ${clock(len)}`);
       ui.decks[i].needle(part);
@@ -761,19 +852,20 @@
     put(ui.place, !cued ? 'Beat' : beats < -0.05 ? `Starts in ${Math.ceil(-beats - 0.05)}` : `Beat ${Math.floor(beats + 0.05) + 1}`);
     const left = phase === 'playing' ? engine.timeLeft(now) : Infinity;
     const texts = {
-      idle: !canMix() ? 'Waiting for the host to start the music.' : engine.tracks.length ? 'Press Start, or click a song.' : 'Open a playlist to begin.',
+      idle: !canMix() ? 'Waiting for the host to start.' : engine.tracks.length ? 'Press Start, or click a song.' : 'Open a playlist to begin.',
       loading: 'Loading…',
-      cueing: mixInfo?.matched ? 'Matching the beat…' : 'Tempos too far apart. This will be a plain fade.',
-      cued: mixInfo?.matched ? 'Ready. Drag the waves to adjust, or Mix now.' : "Ready. The tempos don't match.",
+      cueing: mixInfo?.matched ? 'Matching the beat…' : 'Tempos too far apart, so a plain fade.',
+      cued: !mixInfo?.matched ? "Ready. The tempos don't match." : whole() ? 'Ready. Press Mix now.' : 'Ready. Drag the waves, or Mix now.',
       fading: 'Mixing…',
       playing: !now.playing ? 'Paused.'
-        : !canMix() ? 'In sync with the host.'
-        : !now.nextId ? 'Looking for the next song…'
+        : !canMix() ? (room.host?.phase === 'idle' ? 'Waiting for the host to start.' : engine.ended && !room.host?.next ? 'That was the last song.' : 'In sync with the host.')
+        : !now.nextId ? (engine.tracks.length > 1 ? 'Looking for the next song…' : engine.ended ? 'That was the last song. Add some more.' : 'This is the last song. Add some more.')
         : !Number.isFinite(left) ? ''
         : now.auto ? `Next mix in ${clock(Math.max(0, left))}.`
         : `${clock(Math.max(0, left))} left. Then it mixes by itself.`,
     };
-    put(ui.hint, ad ? 'An ad is playing. The mix continues after it.' : texts[phase]);
+    const zoomed = performance.now() < zoomNote && (whole() ? 'Both songs, from start to end' : `${span()} seconds across`);
+    put(ui.hint, zoomed || (ad ? 'An ad is playing. The mix continues after it.' : texts[phase]));
     ui.status.classList.toggle('on', phase !== 'idle' && now.playing);
   }
 
@@ -782,7 +874,14 @@
   const NOW = 0.35; // where the line for this moment is, from the left
   const BASS = '#ffd23f';
   const REST = '#8a8a94';
-  const seconds = () => (settings.zoom ? 4 : 8); // how much time fits across
+  // How many seconds fit across. One step further out than these, both songs are there from start to end.
+  const SPANS = [4, 8, 16, 32, 64];
+  const WHOLE = SPANS.length;
+  const whole = () => settings.zoom === WHOLE;
+  const span = () => SPANS[Math.min(settings.zoom, WHOLE - 1)];
+  let zoom = 2; // what is drawn. It glides to the chosen one.
+  let zoomAt = 0; // when it last moved
+  let zoomNote = 0; // until then, the line below says how much is shown
   const views = [{}, {}]; // for each deck: the place drawn last, and its beats
   let pull = null; // while the next song is being dragged: { x, beats }
   let stale = true;
@@ -813,62 +912,85 @@
     return view.at;
   }
 
+  function zoomBy(steps) {
+    zoomNote = performance.now() + 1500;
+    save({ zoom: Math.max(0, Math.min(WHOLE, settings.zoom + steps)) });
+  }
+
+  // Returns true while the zoom is still moving.
+  function glideZoom(now) {
+    const off = settings.zoom - zoom;
+    zoom += Math.abs(off) < 0.02 || Look.still.matches ? off : off * (1 - Math.exp(-Math.min(50, now - zoomAt) / 70));
+    zoomAt = now;
+    return off !== 0;
+  }
+
   // Both songs against the same clock. A grows up from the middle and B down, so beats that match meet there.
+  // Zoomed all the way out, each song has the whole width, and a line of its own for where it is.
   function drawWaves() {
     const { g, w, height } = canvas(ui.wave);
     const mid = height / 2;
-    const perSec = w / seconds();
     if (engine.phase === 'idle') {
       g.fillStyle = '#ffffff24';
-      for (let x = NOW * w - 0.5; x < w; x += perSec / 2) g.fillRect(x, mid - 5, 1.5, 10);
-      for (let x = NOW * w - 0.5; x > 0; x -= perSec / 2) g.fillRect(x, mid - 5, 1.5, 10);
+      for (let x = NOW * w - 0.5; x < w; x += w / 16) g.fillRect(x, mid - 5, 1.5, 10);
+      for (let x = NOW * w - 0.5; x > 0; x -= w / 16) g.fillRect(x, mid - 5, 1.5, 10);
       g.fillStyle = '#ff5c5c80';
       g.fillRect(NOW * w - 1, 0, 2, height);
       return;
     }
-    engine.decks.slice(0, 2).forEach((d, i) => {
+    const near = Math.min(zoom, WHOLE - 1);
+    const far = zoom - near; // from 0, a stretch of time moving past, to 1, the whole songs
+    const secs = SPANS[0] * 2 ** near;
+    const left = 20 * far; // room for the letters
+    const across = w - left - 8 * far;
+    const lines = engine.decks.slice(0, 2).map((d, i) => {
       const wave = waveOf(d);
       const view = views[i];
       let at = placeOf(d, view);
       const id = d.id ?? engine.look?.next;
       const { bpm, conf } = engine.info[id] ?? {};
       if (pull && d === engine.idle) at += pull.beats * engine.mixInfo.beat;
-      const up = i === 0 ? -1 : 1;
-      if (wave) {
-        const x = (s) => NOW * w + ((s - at) / d.rate) * perSec;
-        const from = Math.max(0, at - NOW * seconds() * d.rate);
-        const to = Math.min(wave.dur, at + (1 - NOW) * seconds() * d.rate);
-        // Always the same points together, so the picture doesn't flicker as it moves.
-        const step = settings.zoom ? 2 : 4;
-        const wide = (step / 100 / d.rate) * perSec;
-        const tall = (mid - 12) / wave.peak;
-        for (const [part, colour] of [[wave.high, REST], [wave.low, BASS]]) {
-          g.fillStyle = colour;
-          for (let k = Math.floor((from * 100) / step) * step; k < to * 100; k += step) {
-            let v = 0;
-            for (let j = k; j < k + step; j++) v = Math.max(v, part[j] ?? 0);
-            const size = v * tall;
-            if (size > 0.3) g.fillRect(x(k / 100), up < 0 ? mid - 5 - size : mid + 5, wide - 0.4, size);
-          }
-        }
-        if (bpm && conf >= 0.3) {
-          const beat = 60 / bpm;
-          // The place of the beats hardly changes, so work it out again only now and then.
-          if (view.of !== id || !(Math.abs(view.near - at) < 2) || view.known === null) {
-            view.known = wave.beat(at + 1, beat);
-            Object.assign(view, { of: id, near: at });
-          }
-          if (view.known !== null) {
-            g.fillStyle = '#fff';
-            for (let b = view.known + Math.ceil((from - view.known) / beat) * beat; b < to; b += beat) g.fillRect(x(b) - 0.75, up < 0 ? mid - 5 : mid, 1.5, 5);
-          }
+      const up = i === 0;
+      if (!wave) return NOW * w * (1 - far) + left;
+      const start = (at - NOW * secs * d.rate) * (1 - far);
+      const long = secs * d.rate * (1 - far) + wave.dur * far;
+      const x = (s) => left + ((s - start) / long) * across;
+      const from = Math.max(0, start);
+      const to = Math.min(wave.dur, start + long);
+      // Always the same points together, so the picture doesn't flicker as it moves.
+      const point = across / long / 100;
+      const step = 2 ** Math.max(0, Math.ceil(Math.log2(1.6 / point)));
+      const tall = (mid - 12) / wave.peak;
+      for (const [part, colour] of [[wave.high, REST], [wave.low, BASS]]) {
+        g.fillStyle = colour;
+        for (let k = Math.floor((from * 100) / step) * step; k < to * 100; k += step) {
+          const size = wave.bar(part, k, step) * tall;
+          if (size > 0.3) g.fillRect(x(k / 100), up ? mid - 5 - size : mid + 5, step * point - 0.4, size);
         }
       }
+      if (bpm && conf >= 0.3) {
+        const beat = 60 / bpm;
+        // The place of the beats hardly changes, so work it out again only now and then.
+        if (view.of !== id || !(Math.abs(view.near - at) < 2) || view.known === null) {
+          view.known = wave.beat(at + 1, beat);
+          Object.assign(view, { of: id, near: at });
+        }
+        // Too close together they would only be a grey line.
+        const clear = Math.min(1, (beat * 100 * point - 6) / 3);
+        if (view.known !== null && clear > 0) {
+          g.globalAlpha = clear;
+          g.fillStyle = '#fff';
+          for (let b = view.known + Math.ceil((from - view.known) / beat) * beat; b < to; b += beat) g.fillRect(x(b) - 0.75, up ? mid - 5 : mid, 1.5, 5);
+          g.globalAlpha = 1;
+        }
+      }
+      return x(at);
     });
     g.fillStyle = '#131315b0'; // what has already been heard
-    g.fillRect(0, 0, NOW * w, height);
+    lines.forEach((x, i) => g.fillRect(0, i * mid, x, mid));
     // Fading out at both ends.
     g.globalCompositeOperation = 'destination-out';
+    g.globalAlpha = 1 - far;
     for (const [from, to] of [[0, 20], [w, w - 20]]) {
       const fade = g.createLinearGradient(from, 0, to, 0);
       fade.addColorStop(0, '#000');
@@ -876,26 +998,28 @@
       g.fillStyle = fade;
       g.fillRect(Math.min(from, to), 0, 20, height);
     }
+    g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
     const font = 'Bahnschrift, Roboto, system-ui, sans-serif';
     engine.decks.slice(0, 2).forEach((d, i) => {
       g.fillStyle = '#c9c9d0';
       g.font = `700 10px ${font}`;
       g.fillText('AB'[i], 8, i === 0 ? 14 : height - 7);
-      if (waveOf(d)) return;
-      const text = d.id || (d === engine.idle && engine.look?.next) ? 'Reading the song\u2026' : 'Pick a song or press Cue to see it';
-      g.font = `400 12px ${font}`;
-      g.fillText(text, NOW * w + 10, i === 0 ? mid / 2 + 4 : mid * 1.5 + 4);
+      const song = d.id || (d === engine.idle && engine.look?.next);
+      if (!waveOf(d)) {
+        g.font = `400 12px ${font}`;
+        g.fillText(song ? 'Reading the song\u2026' : 'Pick a song or press Cue to see it', lines[i] + 10, i === 0 ? mid / 2 + 4 : mid * 1.5 + 4);
+      }
+      g.globalAlpha = song ? 1 : 1 - far;
+      g.fillStyle = '#ff5c5c';
+      g.fillRect(lines[i] - 0.75, i * mid, 1.5, mid);
+      g.beginPath();
+      g.moveTo(lines[i] - 4, i * height);
+      g.lineTo(lines[i] + 4, i * height);
+      g.lineTo(lines[i], i ? height - 5 : 5);
+      g.fill();
+      g.globalAlpha = 1;
     });
-    g.fillStyle = '#ff5c5c';
-    g.fillRect(NOW * w - 0.75, 0, 1.5, height);
-    g.beginPath();
-    for (const y of [0, height]) {
-      g.moveTo(NOW * w - 4, y);
-      g.lineTo(NOW * w + 4, y);
-      g.lineTo(NOW * w, Math.abs(y - 5));
-    }
-    g.fill();
   }
 
   // A whole song under its name, with the part already played darker.
@@ -915,7 +1039,7 @@
   function showWaves() {
     const on = !panel.hidden && canMix() && engine.phase !== 'idle';
     const now = shown();
-    engine.look = on ? { next: engine.idle.id ?? (now.decided ? now.nextId : null) } : null;
+    engine.look = on ? { next: engine.idle.id ?? (now.decided ? now.nextId : null), ahead: whole() ? 0 : (1 - NOW) * span(), whole: whole() } : null;
     ui.waves.hidden = ui.zoom.hidden = !canMix();
     for (const c of ui.tracks) c.whole.hidden = !on;
     stale = true;
@@ -923,6 +1047,124 @@
     ui.wave.classList.toggle('grab', canPull());
     ui.tracks.forEach((c, i) => drawWhole(c.whole, engine.decks[i]));
   }
+
+  // ---- where the windows are ----
+
+  // The panel and the chat float over the page, and are moved by their headers. A place is kept as distances from the nearest
+  // edges of the tab, so it still makes sense when the tab changes size. Until the chat is moved itself, it stays with the panel.
+  const EDGE = 8;
+  const GAP = 10;
+  const TALK = 264; // how tall the chat is for guests, if there is room
+  const LEAST = 280; // the panel with the controls is at least this tall
+  const usual = () => ({ right: 16, top: dock.clientHeight > 860 ? 72 : EDGE });
+  let side = 'left'; // of the panel, where the host's chat is
+  let front = chat; // the one used last lies on top of the other
+
+  // How large each is when there is room for all of it.
+  const sizes = new Map();
+  function measure(el) {
+    el.style.height = el.style.maxHeight = '';
+    sizes.set(el, [el.offsetWidth, el.offsetHeight]);
+  }
+
+  // The left and top for one of them, inside the tab. The panel with the controls is nearly as tall as the tab, so it may be moved
+  // lower than it fits: it gets shorter, and then slides out below until only its header is left.
+  function fit(el, { left, right, top, bottom }) {
+    const { clientWidth: W, clientHeight: H } = dock;
+    const [w, height] = sizes.get(el);
+    const within = (v, max) => Math.max(EDGE, Math.min(v, max));
+    const low = el === panel && (canMix() || height > H - 2 * EDGE) ? H - 60 : H - height - EDGE;
+    return [within(left ?? W - w - right, W - w - EDGE), within(top ?? H - height - bottom, low)];
+  }
+
+  function move(el, x, y) {
+    const s = devicePixelRatio || 1; // on whole dots of the screen, so that text stays sharp
+    el.style.left = `${Math.round(x * s) / s}px`;
+    el.style.top = `${Math.round(y * s) / s}px`;
+  }
+
+  function place() {
+    const atEnd = chatAtEnd();
+    const scrolled = [ui.body, ui.list, ui.log].map((el) => [el, el.scrollTop]); // measuring the windows would lose this
+    arrange();
+    for (const [el, top] of scrolled) el.scrollTop = top;
+    if (atEnd) ui.log.scrollTop = ui.log.scrollHeight;
+  }
+
+  function arrange() {
+    const { clientWidth: W, clientHeight: H } = dock;
+    measure(panel);
+    measure(chat);
+    const [w, height] = sizes.get(panel);
+    const spot = settings.spot ?? usual();
+    const [x, y] = fit(panel, spot);
+    const room = Math.max(LEAST, H - EDGE - y);
+    if (height > room) panel.style.maxHeight = `${room}px`;
+    move(panel, x, y);
+    ui.players.classList.toggle('right', w > 0 && x + w / 2 < W / 2); // they go where there is more room
+    chat.style.zIndex = front === chat ? 1 : -1;
+    if (chat.hidden) return;
+    const [cw, tall] = sizes.get(chat);
+    if (settings.chatSpot || !w) return move(chat, ...fit(chat, settings.chatSpot ?? spot));
+    const end = y + Math.min(height, room); // of the panel
+    if (!canMix()) {
+      // Below the panel or above it, and a little shorter if it has to be.
+      const below = H - EDGE - GAP - end;
+      const above = y - GAP - EDGE;
+      const left = Math.min(TALK, below >= TALK || below >= above ? below : above);
+      if (left >= 170) {
+        chat.style.height = `${left}px`;
+        chat.style.zIndex = left <= below ? 1 : -1; // the shadow of the upper one mustn't darken the lower one
+        return move(chat, x, left <= below ? end + GAP : y - GAP - left);
+      }
+    }
+    // Beside it. It changes sides only when it has to.
+    const fits = { left: x - GAP - cw >= EDGE, right: x + w + GAP + cw <= W - EDGE };
+    if (!fits[side]) side = fits.left || (!fits.right && x > W - x - w) ? 'left' : 'right';
+    move(chat, ...fit(chat, { left: side === 'left' ? x - GAP - cw : x + w + GAP, top: Math.min(end, H - EDGE) - tall }));
+  }
+
+  function movable(el, key) {
+    const bar = el.querySelector('header');
+    bar.title = 'Drag to move. Double-click to put it back.';
+    const own = (e) => !e.target.closest('button, input'); // not something in the header
+    let grab = null; // where the window is held
+    el.addEventListener('pointerdown', () => {
+      if (front === el) return;
+      front = el;
+      place();
+    }, true);
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button || !own(e)) return;
+      grab = { x: e.clientX - el.offsetLeft, y: e.clientY - el.offsetTop, from: [e.clientX, e.clientY] };
+      bar.setPointerCapture(e.pointerId);
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!grab || (!grab.moved && Math.hypot(e.clientX - grab.from[0], e.clientY - grab.from[1]) < 4)) return;
+      grab.moved = true;
+      const [w, height] = sizes.get(el);
+      const [left, top] = fit(el, { left: e.clientX - grab.x, top: e.clientY - grab.y });
+      const right = dock.clientWidth - left - w;
+      const bottom = dock.clientHeight - top - height;
+      settings[key] = { ...(left < right ? { left } : { right }), ...(bottom >= 0 && bottom < top ? { bottom } : { top }) };
+      place();
+    });
+    const drop = () => {
+      if (grab?.moved) save({});
+      grab = null;
+    };
+    bar.addEventListener('pointerup', drop);
+    bar.addEventListener('pointercancel', drop);
+    bar.addEventListener('dblclick', (e) => {
+      if (!own(e)) return;
+      save({ [key]: null });
+      place();
+    });
+  }
+  movable(panel, 'spot');
+  movable(chat, 'chatSpot');
+  const watch = new ResizeObserver(place);
+  for (const el of [dock, panel]) watch.observe(el);
 
   // ---- the lights ----
 
@@ -939,32 +1181,37 @@
 
   // 1 on each beat of the song being heard, falling to 0 before the next one.
   function beatNow() {
-    const { known, at } = views[engine.live];
+    const view = views[engine.live];
     const { bpm } = engine.info[engine.cur.id] ?? {};
-    if (!bpm || known === null || known === undefined) return 0;
-    const since = ((at - known) * bpm) / 60;
+    if (!bpm || view.of !== engine.cur.id || view.known === null) return 0;
+    const since = ((placeOf(engine.cur, view) - view.known) * bpm) / 60;
     return 1 - (since - Math.floor(since));
   }
 
   let litAt = 0;
   requestAnimationFrame(function frame(now) {
     const busy = !panel.hidden && (engine.playing || stale || levels[0] || levels[1]);
+    const gliding = busy && glideZoom(now);
     // The wait leaves out every other picture on a very fast screen. Nothing looks different, and it is half the work.
-    setTimeout(() => requestAnimationFrame(frame), !busy ? 100 : ui.waves.hidden ? 28 : 9);
+    // Zoomed out, the picture hardly moves from one to the next, so it can wait longer.
+    const slow = ui.waves.hidden || (whole() && !gliding) ? 28 : gliding ? 9 : Math.max(9, Math.min(28, span() * 0.75));
+    setTimeout(() => requestAnimationFrame(frame), busy ? slow : 100);
     if (!busy) return;
+    const changed = stale;
     stale = false;
-    if (!ui.waves.hidden) drawWaves();
+    if (!ui.waves.hidden && (changed || gliding || !whole())) drawWaves();
     if (now - litAt < 32) return;
     litAt = now;
     readLevels();
     const { g, w, height } = canvas(ui.meters);
     Look.drawMeters(g, w, height, levels);
-    ui.flash.style.opacity = canPull() && !Look.still.matches ? (beatNow() ** 3 * 0.6).toFixed(2) : 0;
+    ui.flash.style.opacity = isCued() && !Look.still.matches ? (beatNow() ** 3 * 0.6).toFixed(2) : 0;
   });
   window.addEventListener('resize', () => render());
 
   // Dragging the next song moves it by whole beats, like the buttons do.
-  const canPull = () => canMix() && engine.phase === 'cued' && shown().phase === 'cued' && engine.playing;
+  const isCued = () => canMix() && engine.phase === 'cued' && shown().phase === 'cued' && engine.playing;
+  const canPull = () => isCued() && !whole();
   ui.wave.addEventListener('pointerdown', (e) => {
     if (e.button || !canPull()) return;
     ui.wave.setPointerCapture(e.pointerId);
@@ -973,7 +1220,7 @@
   ui.wave.addEventListener('pointermove', (e) => {
     if (!pull) return;
     if (!canPull()) return void (pull = null);
-    const secs = ((pull.x - e.clientX) / ui.wave.clientWidth) * seconds();
+    const secs = ((pull.x - e.clientX) / ui.wave.clientWidth) * span();
     pull.beats = Math.max(-32, Math.min(32, Math.round((secs * engine.mixInfo.rate) / engine.mixInfo.beat)));
   });
   ui.wave.addEventListener('pointerup', () => {
@@ -982,6 +1229,20 @@
     if (beats && canPull()) control({ do: 'jump', beats });
   });
   ui.wave.addEventListener('pointercancel', () => (pull = null));
+
+  // The mouse wheel zooms, a step at a time. A trackpad sends many small moves, which are added up.
+  let rolled = 0;
+  let rolledAt = 0;
+  ui.waves.addEventListener('wheel', (e) => {
+    e.preventDefault(); // the page must not scroll
+    const now = performance.now();
+    if (now - rolledAt > 250 || rolled * e.deltaY < 0) rolled = 0;
+    rolledAt = now;
+    rolled += e.deltaMode ? e.deltaY * 40 : e.deltaY;
+    if (Math.abs(rolled) < 60) return;
+    zoomBy(Math.sign(rolled));
+    rolled = 0;
+  }, { passive: false });
 
   engine.addEventListener('change', render);
   engine.addEventListener('tick', () => {
@@ -994,7 +1255,7 @@
   chrome.runtime.onMessage.addListener((m) => {
     if (m !== 'toggle') return;
     panel.hidden = !panel.hidden;
-    chat.hidden = panel.hidden || !room.role;
+    showChat(!panel.hidden && !!room.role && settings.chat !== false);
   });
 
   chrome.storage.local.get(null).then((all) => {
@@ -1005,6 +1266,9 @@
     engine.style = settings.style ?? 'smooth';
     engine.setVolume(settings.volume ?? 1, settings.muted ?? false);
     ui.name.value = settings.name;
+    // Versions before 1.12.0 only had closer (true) or not.
+    if (typeof settings.zoom !== 'number') settings.zoom = settings.zoom ? 0 : 2;
+    zoom = settings.zoom;
     // After a refresh, the way back into the room is one click.
     const last = settings.lastRoom;
     if (last && Date.now() - last.at < 12 * 3600_000) {
@@ -1013,6 +1277,7 @@
     }
     panel.hidden = false;
     render();
+    place();
   });
 
   chrome.runtime.sendMessage('update?').then((found) => {

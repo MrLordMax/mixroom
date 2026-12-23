@@ -73,6 +73,21 @@
       this.cuts.clear();
     }
 
+    // How tall to draw `n` points of `part` (low or high) as one bar. A few points are as tall as the loudest of them.
+    // Over a longer time nearly every bar has a loud one, so the more there are, the more it is how loud they are together.
+    bar(part, from, n) {
+      let top = 0;
+      let sum = 0;
+      for (let i = from; i < from + n; i++) {
+        const v = part[i] ?? 0;
+        if (v > top) top = v;
+        sum += v * v;
+      }
+      if (n <= 8) return top;
+      const all = Math.min(top, 1.5 * Math.sqrt(sum / n));
+      return n >= 32 ? all : (top + all) / 2;
+    }
+
     // How loud the song is in each of `n` equal parts, from 0 to 1.
     parts(n) {
       let v = this.cuts.get(n);
