@@ -1,6 +1,7 @@
-"""Packs the extension for the download page: docs/MixRoom.zip and docs/version.json."""
+"""Packs the extension for the download page: docs/MixRoom.zip and docs/version.json. Copies look.js, which the page uses too."""
 import json
 import pathlib
+import shutil
 import zipfile
 
 root = pathlib.Path(__file__).resolve().parent.parent
@@ -16,5 +17,6 @@ with zipfile.ZipFile(docs / "MixRoom.zip", "w", zipfile.ZIP_DEFLATED) as z:
         if path.is_file():
             z.write(path, pathlib.PurePosixPath("MixRoom", path.relative_to(extension).as_posix()))
 
+shutil.copyfile(extension / "look.js", docs / "look.js")
 (docs / "version.json").write_text(json.dumps({"version": manifest["version"]}) + "\n", encoding="utf8")
 print("Packed version", manifest["version"])

@@ -1,7 +1,12 @@
+[![MixRoom for YouTube Music. Mix your playlist. Listen together.](docs/share.jpg)](https://mrlordmax.github.io/mixroom/)
+
 # MixRoom for YouTube Music
 
 Beat-matched mixes of any YouTube Music playlist, heard together in a shared room.
 Works best in the Brave browser, with fewer ads interrupting the mix.
+
+**[Download MixRoom](https://mrlordmax.github.io/mixroom/)** · [How to install](https://mrlordmax.github.io/mixroom/#install) ·
+[How to update](https://mrlordmax.github.io/mixroom/#update)
 
 ## Install
 
@@ -22,14 +27,42 @@ MixRoom checks its download page for a newer version when YouTube Music opens, a
 
 **Auto** picks the best match for the current song and mixes as it ends.
 **Manual** leaves it to you: click a song to choose it, press **Cue**, wait for "Ready", then drag the crossfader.
+Once a song is cued, the row of small buttons lights up. The first one (**|◀**) starts it again on the next bar, and **−8** to **+8**
+move it by that many beats. It stays on the beat of the song that is playing.
+**Mix now** then does the crossfade for you, starting on the next bar.
 If you do nothing, a short fade runs just before the song ends. **Mix now** works in both modes.
+
+The two **records** are the songs on deck A and deck B. The one you hear turns, with a yellow ring around it. Its needle moves inwards
+as the song plays, and the lights between the records show how loud each one is.
+
+The **waveforms** show both songs against the same clock, deck A above and deck B below. The red line is now, yellow is the bass,
+and the white marks are the beats. When the beats of both songs meet in the middle, they are in time. Once a song is cued you can
+drag the picture to move it by whole beats. The magnifying glass shows less time, larger. The small picture under each song's name is the
+whole song, so you can see its quiet and loud parts. MixRoom reads these ahead of time by playing the song silently at 4x speed, so
+the parts coming up next appear within seconds and a whole song takes about a quarter of its length.
 
 To add a song that isn't in the playlist, find it in search or on your home feed.
 Then drag it onto the panel, or hover over it and click **Play next**.
 YouTube links dragged from another tab work too. Press **Mix now** to bring it in straight away.
 
-**Your volume** and **Mute** only change what you hear, even if you are the host. The timer at the top shows how long the
-room has been running, or how long you have been mixing on your own.
+The volume at the top, and the speaker button beside it, only change what you hear, even if you are the host. The clock shows how
+long the room has been running, or how long you have been mixing on your own.
+
+**Style** sets how one song gives way to the next:
+
+| Style | What it does |
+| --- | --- |
+| Smooth | An even crossfade |
+| Rise | The old song thins out as it leaves |
+| Bass swap | Both songs play together, with one bassline at a time |
+| Filter | The old song sinks away, muffled, while the new one opens up |
+| Echo out | The old song stops on the beat and echoes away |
+| Loop roll | The old song repeats in shorter and shorter loops, then the new one drops |
+| Vinyl stop | The old song slows to a stop like a record, then the new one drops |
+| Quick cut | A straight switch on the beat |
+| Surprise me | A different one each time |
+
+MixRoom scans up to 60 songs ahead, and more as those are played, so playlists of thousands of songs work too.
 
 Songs are beat-matched when their tempos are within 8% (half and double time count). Otherwise you get a plain fade.
 
@@ -40,30 +73,44 @@ Songs are beat-matched when their tempos are within 8% (half and double time cou
 
 The room panel shows who is here, and everyone can change their name at any time.
 
-Only the host controls the music. Guests can chat and request songs: drag any song onto the panel, or hover over it and
-click **Request**. The host answers each request with **Play next**, **Add to list** or **Decline**.
+The host controls the music, and can press **Make manager** beside anyone's name in the chat panel to let them control it too.
+Managers can add songs, change the playlist, mix, pause and answer requests. **Remove manager** takes that back.
+Both the host and the manager need version 1.8.0 or newer. Managers see the waveforms too, from 1.10.0.
 
-There is no server to run: the host's browser is the server, and guests connect straight to it where they can. Only timing, song
-details, names and chat are shared. Each person's browser plays the songs itself.
+Everyone else can chat and request songs: drag any song onto the panel, or hover over it and
+click **Request**. The host or a manager answers each request with **Play next**, **Add to list** or **Decline**.
+
+The host's browser runs the room, and a small room server passes the messages on. Only timing, song details, names and chat are
+sent. Each person's browser plays the songs itself.
 
 If the host leaves, the next person who joined becomes the host. The code stays the same and the playlist carries on.
-This takes about 2 seconds when the host presses **Leave**, and longer if their browser or connection drops.
+If the person who created the room comes back, on the same browser, they become the host again by themselves. After a refresh
+the code is already filled in, so they only need to press **Join**.
+A change of host takes about 2 seconds when the host presses **Leave**, and longer if their browser or connection drops.
 
 Good to know:
 
-- PeerJS's free public service introduces the browsers to each other. If it is down, people can't create or join rooms.
-- As with any direct connection, people in a room could find out each other's IP address. Share codes with people you trust.
-- When a network blocks direct connections, as many offices do, messages go through a relay (Metered) instead. They are
-  encrypted, and the music never goes through it. The relay has a free monthly allowance.
+- The room server runs on Cloudflare's free plan. The connection to it is encrypted, and it keeps no chat, names or songs. Its code
+  is in `server/`. As with any chat server, whoever runs it could in principle read what passes through.
+- If the room server can't be reached, or someone has a version before 1.9.0, browsers connect to the host directly, after PeerJS's
+  free public service has introduced them. People connected that way could find out each other's IP address.
+- When a network blocks both, messages go through a relay (Metered), encrypted from browser to browser. It has a small free monthly
+  allowance.
+- Anyone with the code can join. Share codes with people you trust.
 
 ## Publish a new version
 
 1. Raise `version` in `extension/manifest.json`.
-2. Run `python tools/release.py`. It makes `docs/MixRoom.zip` and `docs/version.json`.
+2. Run `python tools/release.py`. It makes `docs/MixRoom.zip` and `docs/version.json`, and copies `look.js`, which the page uses too.
 3. Commit and push. GitHub Pages serves the `docs` folder.
 
 ## Tests
 
 Run `node --test` in this folder.
+
+## The room server
+
+In `server/`, run `npm install` once. Then `npx wrangler dev --port 8799` runs a copy on your computer, and `node check.js` checks it.
+`npx wrangler deploy` puts it online. The extension's address for it is `SERVER` in `extension/cloud.js`.
 
 `extension/peerjs.min.js` is PeerJS 1.5.5 (MIT license, included).

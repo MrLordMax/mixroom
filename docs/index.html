@@ -4,102 +4,167 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MixRoom for YouTube Music</title>
-<meta name="description" content="Turn a YouTube Music playlist into a beat-matched mix, and listen to it together with friends.">
+<meta name="description" content="A free browser extension that blends YouTube Music songs into each other on the beat. Share a room code and friends hear the same mix.">
+<meta name="theme-color" content="#1c1c1f">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mrlordmax.github.io/mixroom/">
+<meta property="og:title" content="MixRoom for YouTube Music">
+<meta property="og:description" content="Mix your playlist on the beat, and listen to it together with friends. Free, for Brave, Chrome and Edge.">
+<meta property="og:image" content="https://mrlordmax.github.io/mixroom/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo.svg">
-<style>
-  :root { color-scheme: dark; --y: #ffd23f; --line: #34343a; }
-  * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
-  body { margin: 0; background: #141416; color: #f1f1f1; font: 17px/1.6 Roboto, system-ui, sans-serif; }
-  main { max-width: 1080px; margin: 0 auto; padding: 40px 24px 72px; }
-  a { color: var(--y); }
-  h1 { font-size: clamp(34px, 6vw, 54px); line-height: 1.1; margin: 0 0 16px; letter-spacing: -0.02em; text-wrap: balance; }
-  h2 { font-size: 26px; margin: 0 0 16px; }
-  p { margin: 0 0 16px; }
-  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; margin-bottom: 48px; }
-  .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: center; }
-  .hero img { width: 100%; height: auto; display: block; }
-  .button { display: inline-block; background: var(--y); color: #1b1b1e; font-weight: 700; text-decoration: none; padding: 14px 24px; border-radius: 10px; }
-  .button:hover { background: #ffdf70; }
-  a:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
-  .dim { color: #b4b4bc; font-size: 15px; }
-  section { border-top: 1px solid var(--line); margin-top: 56px; padding-top: 40px; scroll-margin-top: 0; }
-  ol, ul { margin: 0; padding-left: 24px; max-width: 68ch; }
-  li { margin-bottom: 10px; }
-  li::marker { color: var(--y); font-weight: 700; }
-  code { background: #26262a; padding: 2px 7px; border-radius: 5px; font-size: 0.92em; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
-  @media (max-width: 800px) { .hero, .two { grid-template-columns: 1fr; gap: 36px; } .brand { margin-bottom: 32px; } }
-</style>
+<link rel="stylesheet" href="page.css">
+<noscript><style>#mixer { display: none; } .stages { margin: 0; padding: 0; box-shadow: none; }</style></noscript>
+<script src="look.js" defer></script>
+<script src="page.js" defer></script>
 </head>
 <body>
+<header class="top wide">
+  <a class="brand" href="./"><img src="logo.svg" alt="" width="36" height="36">MixRoom</a>
+  <nav aria-label="On this page">
+    <a href="#how">How it works</a>
+    <a href="#install">Install</a>
+    <a href="#update">Update</a>
+    <a href="https://github.com/MrLordMax/mixroom">GitHub</a>
+  </nav>
+</header>
+
 <main>
-  <div class="brand"><img src="logo.svg" alt="" width="40" height="40">MixRoom</div>
-  <div class="hero">
+  <div class="hero wide">
     <div>
       <h1>Mix your playlist. Listen together.</h1>
       <p>MixRoom is a free browser extension that blends YouTube Music songs into each other on the beat. Share a room code and your friends hear the same mix at the same moment.</p>
-      <p><a class="button" href="MixRoom.zip" download>Download MixRoom</a></p>
-      <p class="dim"><span id="version"></span>For Brave, Chrome and Edge on a computer. It works best in Brave, with fewer ads interrupting the mix.</p>
+      <div class="get">
+        <a class="key" href="MixRoom.zip" download><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></svg>Download MixRoom</a>
+        <span class="display" data-version hidden></span>
+      </div>
+      <p class="quiet">For Brave, Chrome and Edge on a computer. It works best in Brave, with fewer ads interrupting the mix.</p>
+      <p class="phone">You seem to be on a phone. Open this page on a computer to install MixRoom.</p>
     </div>
-    <img src="mixroom.png" alt="The MixRoom panel with two songs loaded and a crossfader, next to a chat with a song request" width="1360" height="1312">
+    <div class="still">
+      <div class="record" aria-hidden="true">
+        <div class="turning">
+          <canvas></canvas>
+          <svg viewBox="0 0 200 200" font-family="Bahnschrift, 'DIN Alternate', 'Roboto Condensed', sans-serif" font-weight="700" fill="#1b1b1e" text-anchor="middle">
+            <radialGradient id="paper" cx=".5" cy=".3"><stop stop-color="#ffe17c"/><stop offset=".6" stop-color="#ffd23f"/><stop offset="1" stop-color="#e3b21c"/></radialGradient>
+            <circle cx="100" cy="100" r="100" fill="url(#paper)"/>
+            <circle cx="100" cy="100" r="91" fill="none" stroke="#1b1b1e" stroke-opacity=".3"/>
+            <path d="M28 28V84M46 32V52M64 50V70M82 32V52M100 28V84" transform="translate(63 5) scale(.58)" fill="none" stroke="#1b1b1e" stroke-width="12" stroke-linecap="round"/>
+            <text x="46" y="106" font-size="17">Side A</text><text x="154" y="106" font-size="17">33⅓</text>
+            <text x="100" y="152" font-size="27">MixRoom</text>
+            <circle cx="100" cy="100" r="6" fill="#101012"/><circle cx="100" cy="100" r="4.2" fill="#c9c9d0"/>
+          </svg>
+        </div>
+        <div class="shine"></div>
+      </div>
+      <img src="mixroom.webp" alt="The MixRoom panel, like a DJ mixer with two records and a crossfader, next to a chat with a song request" width="1372" height="1600">
+    </div>
   </div>
 
-  <section id="install">
-    <h2>Install</h2>
-    <ol>
-      <li>Download the ZIP above. Right-click it, choose <b>Extract All</b>, and keep the folder somewhere it can stay, such as Documents.</li>
-      <li>Open <code>brave://extensions</code> in Brave, <code>chrome://extensions</code> in Chrome or <code>edge://extensions</code> in Edge.</li>
-      <li>Turn on <b>Developer mode</b>.</li>
-      <li>Click <b>Load unpacked</b> and choose the <b>MixRoom</b> folder, the one with <code>manifest.json</code> directly inside.</li>
-      <li>Open <a href="https://music.youtube.com/">YouTube Music</a>. The MixRoom panel appears on the right.</li>
-    </ol>
+  <section id="how" class="wide">
+    <div class="intro">
+      <h2>Two songs, one beat</h2>
+      <p>You don't need to know how to DJ. Start a playlist and MixRoom does this from song to song. Press <b>Mix now</b> to see how.</p>
+    </div>
+    <div class="unit mixer">
+      <div id="mixer"></div>
+      <ol class="stages">
+        <li><h3>It listens ahead</h3><p>MixRoom plays each song silently first, to find its tempo, its key and where the beats are.</p></li>
+        <li><h3>It lines them up</h3><p>The next song starts silently and is moved until its beats land on the ones you hear.</p></li>
+        <li><h3>It fades across</h3><p>One song gives way to the other, one bassline at a time. If the tempos are too far apart, you get a plain fade.</p></li>
+      </ol>
+    </div>
+    <div class="unit modules">
+      <div>
+        <div class="shown knobs" aria-hidden="true"><span class="seg"><b>Auto</b><span>Manual</span></span><span class="round">Cue</span></div>
+        <h3>Let it run, or take over</h3>
+        <p>Auto picks the best match and mixes as each song ends. On Manual you choose the song, cue it and pull the crossfader.</p>
+      </div>
+      <div>
+        <ul class="shown pads"><li>Smooth</li><li>Rise</li><li>Bass swap</li><li>Filter</li><li>Echo out</li><li>Loop roll</li><li class="on">Vinyl stop</li><li>Quick cut</li></ul>
+        <h3>Eight ways to change songs</h3>
+        <p>Choose one for the whole playlist, switch while you play, or let MixRoom surprise you.</p>
+      </div>
+      <div>
+        <div class="shown crew" aria-hidden="true"><span class="tape">EGZV72</span><span class="people"><span class="host">Maya · host</span><span class="manager">Priya · manager</span><span>Leo</span><span>Sam</span></span></div>
+        <h3>One code for the whole room</h3>
+        <p>Friends join with just the code. They can chat and request songs, and mix too if you make them a manager.</p>
+      </div>
+    </div>
   </section>
 
-  <section id="update">
-    <h2>Update</h2>
-    <p>MixRoom tells you in its panel when there is a new version.</p>
-    <ol>
-      <li><a href="MixRoom.zip" download>Download the newest ZIP</a> and extract it.</li>
-      <li>Copy the new <b>MixRoom</b> folder over your old one and choose <b>Replace the files</b>.</li>
-      <li>On the extensions page, press the reload button on MixRoom.</li>
-      <li>Refresh YouTube Music. The version number is at the bottom of the panel.</li>
-    </ol>
-  </section>
-
-  <section class="two">
+  <section id="install" class="guide wide">
     <div>
-      <h2>Start a room</h2>
-      <ol>
+      <h2>Install</h2>
+      <p>You do this once. Everyone in the room needs MixRoom on their own computer.</p>
+      <a class="key" href="MixRoom.zip" download>Download the ZIP</a>
+    </div>
+    <ol class="steps">
+      <li><div>Download the ZIP. Right-click it, choose <span class="cap">Extract All</span> and keep the folder somewhere it can stay, such as Documents.</div></li>
+      <li><div>Copy the address for your browser, paste it into the address bar and press Enter.
+        <ul class="copies">
+          <li>Brave <button class="tape" data-copy="brave://extensions">brave://extensions</button></li>
+          <li>Chrome <button class="tape" data-copy="chrome://extensions">chrome://extensions</button></li>
+          <li>Edge <button class="tape" data-copy="edge://extensions">edge://extensions</button></li>
+        </ul></div></li>
+      <li><div>Turn on <b>Developer mode</b>. <span class="toggle" aria-hidden="true"></span></div></li>
+      <li><div>Click <span class="cap">Load unpacked</span> and choose the <b>MixRoom</b> folder, the one with <code>manifest.json</code> directly inside.</div></li>
+      <li><div>Open <a href="https://music.youtube.com/">YouTube Music</a>. The MixRoom panel appears on the right.</div></li>
+    </ol>
+  </section>
+
+  <section id="update" class="guide wide">
+    <div>
+      <h2>Update</h2>
+      <p>When there is a new version, a yellow bar like this appears at the bottom of your panel.</p>
+      <span class="bar" aria-hidden="true"><span data-out>A new version is out.</span> <u>Get the update</u></span>
+    </div>
+    <ol class="steps">
+      <li><div><a href="MixRoom.zip" download>Download the newest ZIP</a> and extract it.</div></li>
+      <li><div>Copy the new <b>MixRoom</b> folder over your old one and choose <span class="cap">Replace the files</span>.</div></li>
+      <li><div>On the extensions page, press the reload button on MixRoom.</div></li>
+      <li><div>Refresh YouTube Music. The version number is at the bottom of the panel.<p class="quiet" data-newest hidden></p></div></li>
+    </ol>
+  </section>
+
+  <section class="rooms wide">
+    <div class="unit">
+      <h2><span class="tag" aria-hidden="true">A</span>Start a room</h2>
+      <ol class="plain">
         <li>Open a playlist, enter your name and press <b>Create room</b>.</li>
         <li>Send the code to your friends.</li>
         <li>Press <b>Start</b>. MixRoom picks the best match for each song and mixes it in.</li>
       </ol>
     </div>
-    <div>
-      <h2>Join a room</h2>
-      <ol>
+    <span class="tape" aria-hidden="true">EGZV72</span>
+    <div class="unit">
+      <h2><span class="tag" aria-hidden="true">B</span>Join a room</h2>
+      <ol class="plain">
         <li>Open YouTube Music and enter your name.</li>
         <li>Paste the code and press <b>Join</b>.</li>
-        <li>Chat, and drag in any song to request it. The host decides what plays.</li>
+        <li>Chat, and drag in any song to request it. The host decides what plays, and can make you a manager so you can choose songs and mix too.</li>
       </ol>
     </div>
   </section>
 
-  <section>
+  <section class="know wide">
     <h2>Good to know</h2>
     <ul>
       <li>Everyone in the room needs MixRoom, and each person's browser plays the songs itself.</li>
-      <li>Browsers in a room connect directly, so people in it could find out each other's IP address. Share codes with people you trust.</li>
-      <li>If a work or school network blocks direct connections, MixRoom sends its small, encrypted messages through a relay instead. The music never goes through it.</li>
+      <li>Anyone with the code can join, so share it with people you trust.</li>
+      <li>MixRoom's own room server passes on timing, names, chat and song details, and keeps none of it. The music never goes through it.</li>
+      <li>If a network blocks that server, browsers connect directly instead. People connected that way could find out each other's IP address.</li>
     </ul>
-    <p class="dim" style="margin-top:32px">MixRoom is an independent project. It is not made by or connected with YouTube or Google.</p>
   </section>
 </main>
-<script>
-  fetch('version.json', { cache: 'no-cache' }).then((r) => r.json()).then(({ version }) => {
-    document.getElementById('version').textContent = `Version ${version}. `;
-  }).catch(() => {});
-</script>
+
+<footer>
+  <div class="wide quiet">
+    <span>MixRoom is an independent project. It is not made by or connected with YouTube or Google.</span>
+    <a href="https://github.com/MrLordMax/mixroom">See the code on GitHub</a>
+  </div>
+</footer>
 </body>
 </html>
