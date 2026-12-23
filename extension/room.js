@@ -42,12 +42,16 @@
 
   const KEEP_MESSAGES = 100;
   const PIECE = 150; // songs per message, so a long playlist doesn't hold up everything else
-  const SPEAKS = 2; // what this version understands. 2: songs can be taken off the list. Nothing was sent before that.
+  // What this version understands. 2: songs can be taken off the list. 3: a cued song can be changed for another.
+  // Versions before 1.12.0 don't say.
+  const SPEAKS = 3;
   const MAX_LIST = 5000; // songs in a playlist sent by a manager
 
   // Text from other people: one line, no control characters, limited length.
   const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
   const cleanName = (s) => clean(s, 24) || 'Guest';
+  // Requests that are still open: waiting for an answer, or for their song to be played.
+  const isOpen = (m) => !!m.song && !m.played && m.answer !== 'declined';
   const cleanSong = (s) =>
     /^[\w-]{11}$/.test(s?.id)
       ? { id: s.id, title: clean(s.title, 200) || 'Untitled', artist: clean(s.artist, 200), ...(s.fromLink === true && { fromLink: true }) }
@@ -57,16 +61,17 @@
   function cleanAction(m) {
     const { do: what, id } = m;
     const song = (x) => typeof x === 'string' && /^[\w-]{11}$/.test(x);
+    const load = m.load === true && { load: true }; // onto the free deck straight away
     if (what === 'cue' || what === 'mix' || what === 'clear') return { do: what };
     if (what === 'play') return { do: what, on: m.on === true };
-    if (what === 'song') return song(id) ? { do: what, id } : null;
-    if (what === 'add') return cleanSong(m.song) && { do: what, song: cleanSong(m.song), next: m.next === true };
+    if (what === 'song') return song(id) ? { do: what, id, ...load } : null;
+    if (what === 'add') return cleanSong(m.song) && { do: what, song: cleanSong(m.song), next: m.next === true, ...load };
     if (what === 'fader') return song(id) && m.p >= 0 && m.p <= 1 ? { do: what, id, p: Number(m.p) } : null;
     if (what === 'jump') return Number.isInteger(m.beats) && Math.abs(m.beats) <= 32 ? { do: what, beats: Number(m.beats) } : null;
     if (what === 'auto') return { do: what, on: m.on === true };
     if (what === 'beats') return [8, 16, 32].includes(m.beats) ? { do: what, beats: m.beats } : null;
     if (what === 'style') return Object.hasOwn(globalThis.MixEngine.STYLES, m.style) ? { do: what, style: m.style } : null;
-    if (what === 'answer') return ['next', 'added', 'declined'].includes(m.answer) ? { do: what, id: String(id), answer: m.answer } : null;
+    if (what === 'answer') return ['next', 'added', 'declined'].includes(m.answer) ? { do: what, id: String(id), answer: m.answer, ...load } : null;
     if (what === 'list' && Array.isArray(m.tracks)) {
       const tracks = m.tracks.slice(0, MAX_LIST).map(cleanSong).filter(Boolean);
       return tracks.length ? { do: what, tracks } : null;
@@ -129,7 +134,10 @@
       this.session = 0;
       this.jumpTime = 0.35;
       this.clear();
-      engine.addEventListener('change', () => this.castState());
+      engine.addEventListener('change', () => {
+        this.tickOff();
+        this.castState();
+      });
       engine.addEventListener('scanned', (e) => this.cast({ k: 'info', id: e.detail, info: engine.info[e.detail] }));
       engine.addEventListener('prepare', (e) =>
         this.cast({ k: 'prepare', track: engine.track(e.detail.id), info: engine.info[e.detail.id] })
@@ -149,7 +157,10 @@
       engine.addEventListener('named', (e) => this.cast({ k: 'more', tracks: [e.detail] }));
       engine.addEventListener('again', (e) => this.cast({ k: 'again', id: e.detail }));
       engine.addEventListener('jump', (e) => this.cast({ k: 'jump', ...e.detail }));
-      engine.addEventListener('fader', (e) => this.cast({ k: 'fader', p: e.detail.p }));
+      // Older versions still have the song that was cued before. They must not fade over to it, so they change with the song instead.
+      engine.addEventListener('uncued', () => (this.recued = true));
+      engine.addEventListener('swapped', () => (this.recued = false));
+      engine.addEventListener('fader', (e) => this.cast({ k: 'fader', p: e.detail.p }, this.recued ? 3 : 0));
       engine.addEventListener('tick', () => this.follow());
       setInterval(() => this.heartbeat(), PING_MS);
       // Closing the tab hands the room over straight away.
@@ -175,7 +186,8 @@
       this.listSize = 0; // guest only: how many songs the host's list has
       this.host = null; // last state heard from the host
       this.sent = null; // host only: last state sent to the guests
-      this.messages = []; // { id, from, name, text } or { ..., song, answer }; notices have no sender
+      this.messages = []; // { id, from, name, text } or { ..., song, answer, played }; notices have no sender
+      this.recued = false; // host only: the cued song has been changed for another
       this.gone = new Set(); // host only: people announced as having left
       this.listRev = -1; // host only: the version of the list the guests are being sent
       this.pings = [];
@@ -306,20 +318,38 @@
       return true;
     }
 
+    // Whether someone has asked for this song and it hasn't been played since. Hosts before 1.13.0 don't tick requests off,
+    // but everyone knows which songs have been played.
+    asked(id) {
+      return this.messages.some((m) => m.song?.id === id && isOpen(m) && !(m.answer && this.engine.done.has(id)));
+    }
+
     // Guests ask for a song. Only the host can put it in the mix.
     request(song) {
       if (this.role !== 'guest' || this.status !== 'on') return 'You are not connected to the room.';
-      if (this.messages.some((m) => m.song?.id === song.id && !m.answer)) return 'That song has already been requested.';
+      if (this.asked(song.id)) return 'That song has already been requested.';
       this.toHost({ t: 'request', song: cleanSong(song) });
       return `Requested "${song.title}".`;
     }
 
     answer(id, answer) {
       const m = this.messages.find((x) => x.id === id);
-      if (this.role !== 'host' || !m?.song || m.answer) return;
+      if (this.role !== 'host' || !m?.song || m.answer || m.played) return;
       m.answer = answer;
       this.sendAll({ t: 'answer', id, answer });
       this.dispatchEvent(new CustomEvent('chat'));
+    }
+
+    // A requested song is being played, so its request is done. Everyone sees that in the chat.
+    tickOff() {
+      const { cur, phase } = this.engine;
+      if (this.role !== 'host' || this.status !== 'on' || phase === 'idle' || phase === 'loading') return;
+      for (const m of this.messages) {
+        if (m.song?.id !== cur.id || !isOpen(m)) continue;
+        m.played = true;
+        this.sendAll({ t: 'played', id: m.id });
+        this.dispatchEvent(new CustomEvent('chat'));
+      }
     }
 
     post(m) {
@@ -327,8 +357,11 @@
       this.sendAll({ t: 'chat', m: this.messages.at(-1) });
     }
 
+    // Older messages go, but open requests stay for longer.
     keep(m) {
-      this.messages = [...this.messages, m].slice(-KEEP_MESSAGES);
+      const all = [...this.messages, m];
+      const old = all.length - KEEP_MESSAGES;
+      this.messages = all.filter((x, i) => i >= old || isOpen(x)).slice(-2 * KEEP_MESSAGES);
       this.dispatchEvent(new CustomEvent('chat', { detail: m }));
     }
 
@@ -388,8 +421,9 @@
         if (text) this.post({ from: guest.id, name: guest.name, text });
       } else if (m.t === 'request') {
         const song = cleanSong(m.song);
-        if (song && !this.messages.some((x) => x.song?.id === song.id && !x.answer)) {
+        if (song && !this.asked(song.id)) {
           this.post({ from: guest.id, name: guest.name, song });
+          this.tickOff(); // it may be playing right now
         }
       } else if (m.t === 'claim') {
         if (guest.proven && guest.id === this.owner && ['playing', 'idle'].includes(this.engine.phase)) this.handBack(guest);
@@ -578,18 +612,19 @@
       });
     }
 
-    sendAll(m) {
+    // `needs` leaves out guests whose version doesn't understand this.
+    sendAll(m, needs = 0) {
       const text = JSON.stringify(m);
       const viaCloud = [];
-      for (const c of this.guests.keys()) {
-        if (!c.open) continue;
+      for (const [c, guest] of this.guests) {
+        if (!c.open || guest.speaks < needs) continue;
         if (this.cloud && c.host === this.cloud) viaCloud.push(c);
         else c.send(text);
       }
       if (viaCloud.length) this.cloud.sendTo(viaCloud, text);
     }
-    cast(m) {
-      if (this.role === 'host' && this.status === 'on') this.sendAll(m);
+    cast(m, needs) {
+      if (this.role === 'host' && this.status === 'on') this.sendAll(m, needs);
     }
 
     // Brings a guest's list up to date, piece by piece, sending only what they don't have yet.
@@ -682,6 +717,8 @@
         beats: e.beats,
         style: e.style,
         decided: e.decided,
+        queued: e.queued,
+        wanted: !!e.wanted,
         clear: e.over.length,
         round: e.round,
       };
@@ -892,6 +929,10 @@
         const asked = this.messages.find((x) => x.id === m.id);
         if (asked) asked.answer = m.answer;
         this.dispatchEvent(new CustomEvent('chat', { detail: asked && { ...asked, answered: true } }));
+      } else if (m.t === 'played') {
+        const asked = this.messages.find((x) => x.id === m.id);
+        if (asked) asked.played = true;
+        this.dispatchEvent(new CustomEvent('chat'));
       } else if (m.t === 'note') this.engine.note(clean(m.text, 300));
       else if (m.t === 'bye') {
         this.handedBack = m.back === true;
@@ -1038,6 +1079,8 @@
         return;
       }
       if (e.playing !== h.playing && h.phase !== 'loading') e.toggle(h.playing);
+      // The host has taken the cued song off again. The one that comes instead is loaded below.
+      if (['cueing', 'cued'].includes(e.phase) && h.loaded !== e.idle.id) e.uncue();
       if (e.phase !== 'playing' || !h.playing || e.cur.inAd()) return;
       if (h.loaded && e.idle.id !== h.loaded && e.track(h.loaded) && !e.failed.has(h.loaded)) e.prepare(h.loaded);
       const d = e.cur;

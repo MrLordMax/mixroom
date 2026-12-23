@@ -14,8 +14,10 @@
   const JUMP_DELAY = 20; // jumps within this much of the delay line are instant; longer ones move the player
   const JUMP_LEAD = 1.6; // seconds a player gets to move for one of those
   const RESCUE = 4; // length of the last-moment fade in manual mode
+  const CHANGE_BEFORE = 15; // a cued song can be changed until this long before that. The new one has to load and be lined up.
 
   const SCAN_AHEAD = 60; // stop scanning once this many songs are ready to choose from
+  const SCAN_ADDED = 20; // but always scan this many of those that someone added or asked for
   const SCAN_FIRST = 5; // this many come before the whole waveforms
   const SCAN_FIRST_WHOLE = 2; // the same while someone is looking at whole songs
   const KEEP_WAVES = 6;
@@ -88,6 +90,7 @@
       this.lag = 0;
       this.rate = 1;
       this.wantPlay = false;
+      this.held = false; // was playing when the music was paused
       this.ready = false;
       this.speeds = [];
       this.began = 0; // where the player last started from
@@ -158,7 +161,7 @@
           if (this.delay) this.source.connect(this.delay);
         }
         if (this.video && this.settled()) break;
-        if (this.inAd()) continue;
+        if (this.inAd() || e.ctx.state !== 'running') continue; // a player waits as well while the music is paused
         waited += 0.2;
         // Browsers sometimes block the player from starting by itself.
         if (waited > 6 && this.video?.paused && this.video.readyState >= 3) this.video.play().catch(() => {});
@@ -325,6 +328,8 @@
       this.live = 0;
       this.nextId = null;
       this.picked = false;
+      this.queued = null; // chosen while a mix was on its way, to come after it
+      this.wanted = null; // Cue or Mix now was pressed, and the next song is still loading: { manual }
       this.written = 0;
       this.waiters = [];
       this.volume = 1;
@@ -444,7 +449,12 @@
       const seen = new Set();
       this.tracks = list.filter((t) => !seen.has(t.id) && seen.add(t.id));
       this.rev++;
-      if (this.nextId && !this.track(this.nextId)) this.nextId = null;
+      // A song that was chosen may not be on this list. Then another has to be found.
+      if (this.nextId && !this.track(this.nextId)) {
+        this.nextId = null;
+        this.picked = false;
+      }
+      if (this.queued && !this.track(this.queued)) this.queued = null;
       this.changed();
     }
 
@@ -461,6 +471,9 @@
       if (!known) {
         this.tracks = [{ ...track, added: true }, ...this.tracks];
         this.rev++;
+      } else if (!known.added) {
+        // It is wanted for itself now, so it stays when another playlist is used.
+        this.tracks = this.tracks.map((t) => (t === known ? { ...t, added: true } : t));
       }
       this.changed();
     }
@@ -529,7 +542,8 @@
         }
         // Every scan opens a whole YouTube Music page, so a long list is scanned a bit at a time as songs are played.
         const ready = this.tracks.reduce((n, x) => n + (this.info[x.id] && !this.played.has(x.id) && !this.failed.has(x.id) ? 1 : 0), 0);
-        const want = [this.track(this.cur.id), this.track(this.nextId), ...(ready < SCAN_AHEAD ? this.tracks : [])];
+        const added = this.tracks.filter((x) => x.added && !this.played.has(x.id)).slice(0, SCAN_ADDED);
+        const want = [this.track(this.cur.id), this.track(this.nextId), ...added, ...(ready < SCAN_AHEAD ? this.tracks : [])];
         const t = want.find((x) => x && !this.info[x.id] && !this.failed.has(x.id) && !this.unscanned.has(x.id));
         this.scanned = !t;
         // What is about to be on screen comes first. The rest of the waveforms wait until there are a few songs to choose
@@ -843,17 +857,50 @@
     }
 
     // Chooses the next song. It is loaded on the idle deck when it is needed.
-    // During a mix the choice is kept for the one after it.
+    // A cued song that nobody has heard yet makes way, and the new one is cued instead. Once a mix is on its way, the choice is
+    // kept for the one after it.
     pick(id, byHand = true) {
       if (!id || id === this.cur.id) return;
-      if (['cueing', 'cued', 'fading'].includes(this.phase)) {
-        if (id !== this.idle.id) this.queued = id;
-        return;
+      const mixing = ['cueing', 'cued', 'fading'].includes(this.phase);
+      if (mixing && id === this.idle.id) return void (this.nextId ??= id);
+      if (mixing && !this.changeable) {
+        this.queued = id;
+        return this.changed();
       }
-      if (this.idle.id && this.idle.id !== id) this.idle.unload();
+      if (this.queued === id) this.queued = null;
       this.nextId = id;
       this.picked = byHand;
+      if (mixing) {
+        this.uncue();
+        return void this.cue();
+      }
+      if (this.idle.id && this.idle.id !== id) this.idle.unload();
       this.changed();
+    }
+
+    // How far the crossfader has moved towards the next song, from 0 to 1.
+    get moved() {
+      return this.live === 0 ? this.fade : 1 - this.fade;
+    }
+
+    // Whether the cued song can still be changed: nobody has heard it, nothing is moving it in, and there is time for another.
+    get changeable() {
+      const waiting = this.phase === 'cued' || (this.phase === 'cueing' && this.mixInfo.manual && !this.mixWhenCued);
+      return waiting && this.moved < 0.02 && !this.gliding && this.timeLeft({ auto: false }) > CHANGE_BEFORE;
+    }
+
+    // Takes the cued song off its deck. The other one just plays on.
+    uncue() {
+      this.run++;
+      this.gliding = this.jumped = this.aligned = null;
+      this.phase = 'playing';
+      this.fade = this.live;
+      this.cur.flat(1);
+      this.idle.flat(0);
+      this.idle.unload();
+      this.emit('uncued');
+      this.changed();
+      this.settle();
     }
 
     fadeSecs(beats = this.beats) {
@@ -969,24 +1016,41 @@
         return 'Matching the beat first. Then the mix starts by itself.';
       }
       if (this.phase === 'cued') return this.go();
-      if (this.phase !== 'playing') return;
-      if (!this.nextId) this.pick(this.best(), false);
-      if (!this.idle.ready) {
-        this.note('Loading the next song…');
-        await this.prepare();
-      }
-      if (this.phase === 'playing' && this.idle.ready) await this.mix({});
+      await this.bring(false);
     }
 
     // Gets the next song running and beat-matched, then leaves the crossfader to the person.
     async cue() {
-      if (this.phase !== 'playing') return;
-      if (!this.nextId) this.pick(this.best(), false);
-      if (!this.idle.ready) {
-        this.note('Loading the next song…');
-        await this.prepare();
+      if (!this.wanted?.manual) await this.bring(true);
+    }
+
+    // Loads the next song and starts to mix it in. If another one is chosen while it loads, that one comes instead.
+    // Pressing the other button meanwhile takes over from this.
+    async bring(manual) {
+      const want = (this.wanted = { manual });
+      const on = () => this.wanted === want && this.phase === 'playing';
+      if (on()) this.changed();
+      while (on()) {
+        if (!this.nextId) this.pick(this.best(), false);
+        const id = this.nextId;
+        if (!id) break;
+        if (!this.idle.ready) {
+          this.note('Loading the next song…');
+          await this.prepare();
+        }
+        if (!on()) break;
+        if (this.nextId !== id || !this.idle.ready || !this.playing) {
+          await this.sleep(100);
+          continue;
+        }
+        // With no time left to line up the beats at leisure, tick() mixes it in.
+        if (D.match(this.info[this.cur.id], this.info[id]).tempoOk && this.timeLeft({ auto: false }) < PREROLL) break;
+        this.wanted = null;
+        return this.mix({ manual });
       }
-      if (this.phase === 'playing' && this.idle.ready) await this.mix({ manual: true });
+      if (this.wanted !== want) return;
+      this.wanted = null;
+      this.changed();
     }
 
     // Starts the next song silently, measures both beats, delays it so they line up, then fades.
@@ -1111,7 +1175,7 @@
       if (this.phase !== 'cued' || !this.playing || (this.gliding && !plan)) return;
       const { matched, period, beat, rate } = this.mixInfo;
       const left = this.timeLeft({ auto: false }) + RESCUE; // until this song runs out
-      const done = this.live === 0 ? this.fade : 1 - this.fade;
+      const done = this.moved;
       let secs = plan?.secs ?? (matched ? this.fadeSecs() : Math.min(6, this.fadeSecs()));
       // If someone has already moved the crossfader, carry on from there.
       if (!plan && done > 0.02) return this.glide(clamp(secs * (1 - done), 1, Math.max(1, left)));

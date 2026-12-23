@@ -124,10 +124,12 @@
   ui.soonButton = h('button', { onclick: () => save({ soon: !settings.soon }) }, h('span', { className: 'dim' }, 'Next'), ui.next, ui.more, icon('open', 16));
   ui.soon = h('div', { className: 'soon', hidden: true }, ui.soonButton);
 
+  ui.many = h('span', {});
+  ui.asked = h('button', { hidden: true, title: 'Shows only the songs that people asked for', onclick: () => showAsked(!onlyAsked) }, 'Requests', ui.many);
   ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
   ui.clear = h('button', { hidden: true, onclick: () => control({ do: 'clear' }) }, 'Clear played');
   ui.count = h('div', { className: 'dim grow cut' });
-  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.usePage, ui.clear);
+  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.asked, ui.usePage, ui.clear);
   ui.rows = h('div', { className: 'rows' });
   ui.empty = h('div', { className: 'empty dim' }, icon('list', 24), 'Open a playlist, or drag songs here from anywhere on YouTube Music.');
   ui.list = h('div', { className: 'list', onscroll: () => renderRows() }, ui.rows, ui.empty);
@@ -180,7 +182,8 @@
         const track = dragged ?? trackFromLink(e.dataTransfer);
         const group = /\/(browse|playlist)\b/.test(e.dataTransfer.getData('text/uri-list'));
         endDrag();
-        if (track) addSong(track, next);
+        if (track?.put) control(track.put);
+        else if (track) addSong(track, next, next);
         else note(group ? "That's an album or playlist. Open it, then drag a song from it." : "That isn't a song.");
       },
     }, icon(picture, 40), label, h('div', { className: 'dim' }, sub));
@@ -219,11 +222,16 @@
   }
 
   const ANSWERS = { next: 'Playing next', added: 'Added to the list', declined: 'Declined' };
+  // The same three, as buttons.
+  const REPLIES = [['next', 'Play next', 'play'], ['added', 'Add to list', 'plus'], ['declined', 'Decline', 'close']];
+  const reply = (m, answer) => control({ do: 'answer', id: m.id, answer });
 
   // Whoever is reading older messages isn't moved away from them.
   const chatAtEnd = () => ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 40;
 
   function renderChat() {
+    readRequests();
+    drawnSteps = steps();
     const atEnd = chatAtEnd();
     let last = null; // who wrote the message above. Their name is not repeated.
     ui.log.replaceChildren(...room.messages.map((m) => {
@@ -233,14 +241,64 @@
       const mine = m.from === room.me;
       const className = `msg${mine ? ' mine' : ''}`;
       if (!m.song) return h('div', { className }, h('div', { className: mine ? 'unseen' : 'from', hidden: again }, mine ? 'You' : m.name), h('p', {}, m.text));
+      const step = stepOf(m);
+      const open = step === 'waiting' && canMix();
       return h('div', { className: `${className} asks` }, h('div', { className: 'from' }, mine ? 'Your song request' : `${m.name} \u00b7 Song request`),
-        h('div', { className: 'ask' },
+        h('div', { className: `ask ${step}` },
           h('div', { className: 'row' }, art(m.song.id, m.id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, m.song.title), h('div', { className: 'dim cut' }, m.song.artist)),
-            m.answer || !canMix() ? h('div', { className: 'dim' }, m.answer ? ANSWERS[m.answer] ?? '' : 'Waiting') : null),
-          !m.answer && canMix() ? h('div', { className: 'row' }, [['next', 'Play next'], ['added', 'Add to list'], ['declined', 'Decline']].map(([answer, text]) =>
-            h('button', { className: answer === 'next' ? 'main' : '', onclick: () => control({ do: 'answer', id: m.id, answer }) }, text))) : null));
+            !open && h('div', { className: `step ${step}` }, icon(step, 15), STEPS[step])),
+          open && h('div', { className: 'row' }, REPLIES.map(([answer, text]) => h('button', { className: answer === 'next' ? 'main' : '', onclick: () => reply(m, answer) }, text)))));
     }));
     if (atEnd) ui.log.scrollTop = ui.log.scrollHeight;
+  }
+
+  // ---- requests ----
+
+  // Where a requested song has got to. Each has its own picture.
+  const STEPS = { waiting: 'Waiting', declined: 'Declined', listed: 'In the list', next: 'Up next', now: 'Playing now', played: 'Played' };
+  let asked = new Map(); // song id -> the newest request for it
+  let drawnSteps = '';
+  const readRequests = () => (asked = new Map(room.messages.filter((m) => m.song).map((m) => [m.song.id, m])));
+  const steps = () => room.messages.filter((m) => m.song).map((m) => m.id + stepOf(m)).join();
+  const nextUp = () => (canMix() ? shown().nextId : room.host?.next?.id);
+
+  function stepOf(m) {
+    const { id } = m.song;
+    if (m.answer === 'declined') return 'declined';
+    if (id === engine.cur.id && engine.phase !== 'idle' && asked.get(id) === m) return 'now';
+    // Hosts before 1.13.0 don't tick requests off, but everyone knows which songs have been played.
+    if (m.played || (m.answer && engine.done.has(id))) return 'played';
+    if (!m.answer) return 'waiting';
+    return id === nextUp() ? 'next' : 'listed';
+  }
+
+  // For whoever controls the music: what still needs an answer comes first, then the songs to come, as they were asked for. Those
+  // that have been played are last, and go when the played songs are cleared.
+  const ORDER = ['waiting', 'now', 'next', 'listed', 'played'];
+  function requests() {
+    const rank = (m) => ORDER.indexOf(stepOf(m));
+    const cleared = ({ id }) => !engine.done.has(id) || !engine.track(id);
+    return room.messages.filter((m) => m.song && asked.get(m.song.id) === m && rank(m) >= 0 && !(stepOf(m) === 'played' && cleared(m.song)))
+      .sort((a, b) => rank(a) - rank(b));
+  }
+
+  const forWhom = (m) => (m.from === room.me ? 'Your request' : `For ${m.name}`);
+  // Among all the songs, those that people are waiting for are marked, until they have been played.
+  const wish = (id) => {
+    const m = asked.get(id);
+    return m && !['declined', 'played'].includes(stepOf(m)) ? forWhom(m) : '';
+  };
+
+  // The list shows either all songs or only the requested ones.
+  let onlyAsked = false;
+  let otherTop = 0; // how far down the other one of these was scrolled
+  function showAsked(on) {
+    onlyAsked = on;
+    const { scrollTop } = ui.list;
+    ui.rows.style.height = `${(on ? requests() : engine.tracks).length * ROW}px`; // so that it can be scrolled there
+    ui.list.scrollTop = otherTop;
+    otherTop = scrollTop;
+    render();
   }
 
   room.addEventListener('chat', ({ detail: m }) => {
@@ -259,6 +317,9 @@
 
   // The host and managers control the music, and so does anyone mixing on their own.
   const canMix = () => room.role !== 'guest' || room.manager;
+
+  // From lining up the next song until it has taken over.
+  const isMixing = (phase) => ['cueing', 'cued', 'fading'].includes(phase);
 
   // What the controls show: this player, or the host's for a manager.
   function shown() {
@@ -284,10 +345,10 @@
     if (m.do === 'jump') return engine.jump(m.beats);
     if (m.do === 'cue') return engine.cue();
     if (m.do === 'mix') return engine.mixNow();
-    if (m.do === 'song') return engine.track(m.id) && clickSong(m.id);
-    if (m.do === 'add') return addTrack(m.song, m.next);
+    if (m.do === 'song') return engine.track(m.id) && choose(m.id, m.load);
+    if (m.do === 'add') return addTrack(m.song, m.next, m.load);
     if (m.do === 'list') return useList(m.tracks);
-    if (m.do === 'answer') return answer(m.id, m.answer);
+    if (m.do === 'answer') return answer(m.id, m.answer, m.load);
     if (m.do === 'clear') return clearPlayed();
     if (m.do === 'fader') {
       // A late message must not move the fader of the mix after it.
@@ -327,11 +388,11 @@
     }, 60);
   }
 
-  function answer(id, answer) {
+  function answer(id, answer, load) {
     const m = room.messages.find((x) => x.id === id);
-    if (!m?.song || m.answer) return;
+    if (!m?.song || m.answer || m.played) return;
     room.answer(id, answer);
-    if (answer !== 'declined') return addTrack(m.song, answer === 'next');
+    if (answer !== 'declined') return addTrack(m.song, answer === 'next', load);
   }
 
   let noteTimer;
@@ -364,24 +425,40 @@
     return engine.playNow(engine.tracks[0].id);
   }
 
-  function addSong(track, next) {
+  function addSong(track, next, load = false) {
     if (!canMix()) return note(room.request(track));
-    control({ do: 'add', song: track, next });
+    control({ do: 'add', song: track, next, load });
   }
 
-  function addTrack(track, next) {
+  function addTrack(track, next, load) {
+    const { phase } = engine;
     engine.add(track);
     if (!next) return `Added "${track.title}" to the list.`;
-    if (engine.phase === 'idle') return clickSong(track.id);
-    if (track.id === engine.cur.id) return 'That song is already playing.';
-    engine.pick(track.id);
-    return `"${track.title}" is next. Press Mix now to bring it in straight away.`;
+    return choose(track.id, load) ?? (phase === 'idle' ? undefined : `"${track.title}" is next. Press Mix now to bring it in straight away.`);
+  }
+
+  // Makes a song the next one, or starts it if nothing is playing. `load` puts it on the free deck straight away.
+  // Returns what to say about it, if it isn't simply next.
+  function choose(id, load) {
+    const { title } = engine.track(id);
+    if (engine.phase === 'idle') {
+      quietPage();
+      engine.playNow(id);
+      return;
+    }
+    if (id === engine.cur.id) return 'That song is already playing.';
+    const cued = engine.idle.id;
+    const swap = isMixing(engine.phase) && id !== cued;
+    engine.pick(id);
+    if (swap) return engine.queued === id ? `"${title}" plays after this mix.` : `Cueing "${title}" instead.`;
+    if (load) engine.prepare();
   }
 
   // ---- adding songs from anywhere on YouTube Music ----
 
   const ROWS = 'ytmusic-responsive-list-item-renderer, ytmusic-two-row-item-renderer, ytmusic-card-shelf-renderer';
-  let dragged = null; // the song being dragged
+  let dragged = null; // the song being dragged. One from MixRoom's own list also has the control that puts it on the free deck.
+  let held = null; // the row it comes from, in MixRoom's own list
   let hovered = null; // the page row under the mouse
 
   // Song links look like watch?v=ID. YouTube Music files some songs under podcast/ID instead.
@@ -424,15 +501,43 @@
   }
   function showDrop() {
     const guest = !canMix();
-    ui.dropNext.textContent = guest ? 'Request this song' : shown().phase === 'idle' ? 'Play now' : 'Play next';
-    ui.dropHelp.textContent = guest ? 'The host decides what plays' : 'Drop here to choose this song';
-    ui.dropAdd.hidden = guest;
+    const { phase } = shown();
+    const [what, help] = guest ? ['Request this song', 'The host decides what plays']
+      : phase === 'idle' ? ['Play now', 'Drop here to start with this song']
+      : !isMixing(phase) ? [`Load on deck ${'AB'[1 - engine.live]}`, 'Drop here to play this song next']
+      : engine.changeable ? [`Load on deck ${'AB'[1 - engine.live]}`, 'Drop here to cue this song instead']
+      : ['Play after this mix', 'The next song is already on its way'];
+    ui.dropNext.textContent = what;
+    ui.dropHelp.textContent = help;
+    ui.dropAdd.hidden = guest || !!held;
+    // A song from the list is dropped anywhere above the list.
+    const box = panel.getBoundingClientRect();
+    ui.drop.style.bottom = held ? `${Math.min(box.bottom - ui.listHead.getBoundingClientRect().top, box.height - 200)}px` : '';
     ui.drop.hidden = false;
   }
   function endDrag() {
     dragged = null;
     ui.drop.hidden = true;
     for (const z of ui.drop.children) z.classList.remove('over');
+    if (!held) return;
+    held.classList.remove('held');
+    held = null;
+    rowsSig = ''; // it may have changed meanwhile
+    renderRows();
+  }
+
+  // A row of MixRoom's own list. `put` is the control that makes it the next song. Dropped on a deck, it is loaded there as well.
+  function dragRow(e, put) {
+    e.dataTransfer.effectAllowed = 'copy';
+    e.dataTransfer.setData('text/plain', ''); // no link, or dropping it on the page by mistake would leave the page
+    const row = (held = e.currentTarget);
+    dragged = { put: { ...put, load: true } };
+    // The browser takes a picture of the row first, and would end the drag if something else changed before that.
+    setTimeout(() => {
+      if (held !== row) return;
+      row.classList.add('held');
+      showDrop();
+    });
   }
 
   document.addEventListener('mouseover', (e) => {
@@ -472,13 +577,6 @@
     e.target.pause();
     note(!canMix() ? 'The host is choosing the music. Drag that song here to request it.' : 'To add that song to the mix, drag it here or use its Play next button.');
   }, true);
-
-  function clickSong(id) {
-    if (engine.phase === 'idle') {
-      quietPage();
-      engine.playNow(id);
-    } else engine.pick(id);
-  }
 
   // Everyone in a room has a name, so people know who is there.
   function myName() {
@@ -579,23 +677,26 @@
   // The button for using the playlist on the page. Not needed while its songs are on the list, apart from the ones on the decks.
   function offerPage() {
     if (!canMix()) return;
-    const list = pageList();
+    const list = !onlyAsked && pageList();
     const used = () => list === source && engine.tracks.some((t) => !t.added && t.id !== engine.cur.id && t.id !== engine.idle.id);
     ui.usePage.hidden = !list || (!room.manager && (engine.follower || used()));
   }
 
-  // Swaps the playlist, keeping songs added by hand and the ones already on the decks.
+  // Swaps the playlist, keeping songs added by hand, requests that were accepted, and the ones already on the decks.
   function useList(tracks) {
     source = null; // a manager's playlist isn't the one on this page
     for (const t of tracks) cleared.delete(t.id);
     const listed = new Set(tracks.map((t) => t.id));
     const onDeck = (t) => !listed.has(t.id) && (t.id === engine.cur.id || t.id === engine.idle.id);
-    const keep = engine.tracks.filter((t) => t.added || onDeck(t)).map((t) => ({ ...t, added: true }));
+    const promised = ({ id }) => asked.has(id) && ['listed', 'next'].includes(stepOf(asked.get(id)));
+    const keep = engine.tracks.filter((t) => t.added || onDeck(t) || promised(t)).map((t) => ({ ...t, added: true }));
     engine.setTracks([...keep, ...tracks]);
   }
   setInterval(() => {
     loadPage(false);
+    const { hidden } = ui.usePage;
     offerPage();
+    if (ui.usePage.hidden !== hidden) render(); // the buttons share their space with the number of songs
   }, 1500);
 
   // ---- drawing ----
@@ -645,30 +746,56 @@
   function renderRows() {
     const guest = !canMix();
     const { cur, info, done } = engine;
-    const tracks = guest ? upcoming() : engine.tracks;
+    const list = guest ? upcoming() : onlyAsked ? requests() : engine.tracks;
     const from = info[cur.id];
-    const { nextId } = guest ? { nextId: room.host?.next?.id } : shown();
+    const nextId = nextUp();
+    const { queued } = shown();
     const first = Math.max(0, Math.floor(ui.list.scrollTop / ROW) - 6);
     const last = Math.ceil((ui.list.scrollTop + ui.list.clientHeight) / ROW) + 6;
-    const rows = tracks.slice(first, last).map((t) => {
-      if (guest) return [t.id, t.title, t.artist, t.id === nextId ? 'next' : '', '', t.id === nextId ? 'Next' : ''];
-      const m = from && info[t.id] && t.id !== cur.id ? D.match(from, info[t.id]) : null;
-      const state = t.id === cur.id ? 'now' : t.id === nextId ? 'next' : done.has(t.id) ? 'done' : '';
-      const tag = { now: 'Playing', next: 'Next', done: 'Played' }[state] ?? (m ? `${Math.round(m.score * 100)}% match` : '');
-      return [t.id, t.title, t.artist, state, facts(t.id), tag];
+    const rows = list.slice(first, last).map((x, i) => {
+      const { id, title, artist } = x.song ?? x;
+      const row = { key: x.id, top: (first + i) * ROW, id, title, by: [x.song ? forWhom(x) : wish(id), artist].filter(Boolean).join(' \u00b7 '), guest };
+      if (guest) return { ...row, state: id === nextId ? 'next' : '', tag: id === nextId ? 'Next' : '' };
+      const step = x.song && stepOf(x);
+      const m = from && info[id] && id !== cur.id ? D.match(from, info[id]) : null;
+      const state = step ? { now: 'now', next: 'next', played: 'done' }[step] ?? '' : id === cur.id ? 'now' : id === nextId ? 'next' : done.has(id) ? 'done' : '';
+      const tag = { now: 'Playing', next: 'Next', done: 'Played' }[state] ?? (id === queued ? 'After this mix' : m ? `${Math.round(m.score * 100)}% match` : '');
+      return { ...row, state, about: facts(id), tag, step, song: x.song };
     });
-    const sig = JSON.stringify([guest, first, tracks.length, rows]);
+    const sig = JSON.stringify([list.length, rows]);
     if (sig === rowsSig) return;
     rowsSig = sig;
-    ui.list.style.setProperty('--rows', `${tracks.length * ROW}px`);
-    ui.rows.style.height = `${tracks.length * ROW}px`;
-    ui.rows.replaceChildren(...rows.map(([id, title, artist, state, about, tag], i) => {
-      const song = { className: `song ${state}`, style: `top:${(first + i) * ROW}px` };
-      const parts = [art(id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, title), h('div', { className: 'dim cut' }, artist))];
-      if (guest) return h('div', song, parts, tag && h('div', { className: 'n dim' }, h('div', {}), h('div', {}, tag)));
-      return h('button', { ...song, title: 'Play this next', onclick: () => control({ do: 'song', id }) }, parts,
-        h('div', { className: 'n dim' }, h('div', {}, about || '\u2013'), h('div', {}, tag)));
-    }));
+    ui.list.style.setProperty('--rows', `${list.length * ROW}px`);
+    ui.rows.style.height = `${list.length * ROW}px`;
+    // A row that hasn't changed stays as it is, so that a click or a drag which has begun on it isn't lost.
+    const old = new Map([...ui.rows.children].map((el) => [el.key, el]));
+    const drawn = rows.map((row) => {
+      const was = old.get(row.key);
+      const same = JSON.stringify(row);
+      if (was && (was === held || was.same === same)) return was;
+      return Object.assign(songRow(row), { key: row.key, same });
+    });
+    if (held && !drawn.includes(held)) drawn.push(held);
+    for (const el of old.values()) if (!drawn.includes(el)) el.remove();
+    drawn.forEach((el, i) => ui.rows.children[i] !== el && ui.rows.insertBefore(el, ui.rows.children[i] ?? null));
+  }
+
+  // A song in the list, or a request for one: that has a `step` and a `song`, and its message as `key`.
+  function songRow({ key, top, id, title, by, guest, state, about, tag, step, song }) {
+    const look = { className: `song ${state}`, style: `top:${top}px` };
+    // The chat may show the same picture, and an element can only be in one place.
+    const parts = [art(id, step ? `row ${key}` : id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, title), h('div', { className: 'dim cut' }, by))];
+    if (guest) return h('div', look, parts, tag && h('div', { className: 'n dim' }, h('div', {}), h('div', {}, tag)));
+    if (step === 'waiting') {
+      return h('div', { ...look, draggable: true, title: 'Drag it onto a deck, or answer here', ondragstart: (e) => dragRow(e, { do: 'answer', id: key, answer: 'next' }) }, parts,
+        REPLIES.map(([answer, label, picture]) => h('button', { className: answer === 'next' ? 'main' : '', title: label, 'aria-label': `${label}: ${title}`, onclick: () => reply({ id: key }, answer) }, icon(picture, 15))));
+    }
+    // A song that was asked for may not be on the list any more.
+    const put = () => (song && !engine.track(id) ? { do: 'add', song, next: true } : { do: 'song', id });
+    return h('button', {
+      ...look, draggable: state !== 'now', title: state === 'now' ? '' : 'Play this next, or drag it onto a deck',
+      onclick: () => control(put()), ondragstart: (e) => dragRow(e, put()),
+    }, parts, h('div', { className: 'n dim' }, h('div', {}, about || '\u2013'), h('div', {}, state === 'done' && icon('played', 12), tag)));
   }
 
   // Remembers the room, so whoever created it is still its owner after a refresh.
@@ -700,6 +827,8 @@
     }
     // Losing the connection for a moment keeps the chat as it was.
     wasOn = inRoom || (wasOn && !!room.role);
+    readRequests();
+    if (steps() !== drawnSteps) renderChat();
     const count = room.people.length;
     ui.headcount.textContent = !inRoom ? 'Reconnecting…' : count === 1 ? '1 person here' : `${count} people here`;
     renderPeople();
@@ -715,6 +844,7 @@
     if (guest !== wasGuest) {
       wasGuest = guest;
       dock.classList.toggle('listen', guest);
+      onlyAsked = false;
       // In the small panel for guests, two things have another place.
       if (guest) ui.who.append(ui.session);
       else ui.middle.prepend(ui.session);
@@ -737,7 +867,7 @@
     ui.play.classList.toggle('go', phase === 'idle' && engine.tracks.length > 0);
     const canStart = phase === 'playing' && engine.tracks.length >= 2;
     ui.cue.disabled = !now.playing || !canStart;
-    ui.cue.classList.toggle('wait', phase === 'cueing');
+    ui.cue.classList.toggle('wait', phase === 'cueing' || !!now.wanted);
     ui.cue.classList.toggle('on', phase === 'cued');
     // Mix now also finishes a mix that was started with Cue.
     ui.mix.disabled = !now.playing || !(canStart || phase === 'cued' || (phase === 'cueing' && engine.mixInfo?.manual));
@@ -777,16 +907,26 @@
       ui.soonButton.setAttribute('aria-expanded', open);
       ui.soonButton.lastChild.toggleAttribute('hidden', !more);
       ui.listHead.hidden = ui.list.hidden = !open;
-      ui.usePage.hidden = ui.clear.hidden = ui.empty.hidden = true;
+      ui.asked.hidden = ui.usePage.hidden = ui.clear.hidden = ui.empty.hidden = true;
       put(ui.count, room.host?.auto === false ? 'In any order. The host chooses the next one.' : 'In any order. The best match plays next.');
       if (open) renderRows();
     } else {
       ui.listHead.hidden = ui.list.hidden = false;
       const { length } = engine.tracks;
       const scanned = engine.tracks.reduce((n, t) => n + (engine.info[t.id] ? 1 : 0), 0);
-      put(ui.count, !length ? 'No songs yet' : scanned < length ? `${scanned} of ${length} scanned` : length === 1 ? '1 song' : `${length} songs`);
-      ui.empty.hidden = length > 0;
+      const wishes = requests();
+      const open = wishes.filter((m) => !['now', 'played'].includes(stepOf(m))).length;
+      if (onlyAsked && !wishes.length) return showAsked(false);
+      ui.asked.hidden = !wishes.length;
+      ui.asked.ariaPressed = onlyAsked;
+      ui.many.hidden = !open;
+      ui.many.className = wishes.some((m) => stepOf(m) === 'waiting') ? 'badge' : 'many'; // lit while someone is waiting for an answer
+      put(ui.many, String(open));
+      ui.empty.hidden = length > 0 || onlyAsked;
       offerPage();
+      put(ui.count, wishes.length && !ui.usePage.hidden ? '' // no room for it beside three buttons
+        : onlyAsked ? (open ? `${open} still to play` : 'All played')
+        : !length ? 'No songs yet' : scanned < length ? `${scanned} of ${length} scanned` : length === 1 ? '1 song' : `${length} songs`);
       // Hosts before 1.12.0 don't say how many can be cleared, because they can't do it.
       const over = room.manager ? room.host?.clear : engine.over.length;
       ui.clear.hidden = !length || over === undefined;
@@ -858,6 +998,7 @@
       cued: !mixInfo?.matched ? "Ready. The tempos don't match." : whole() ? 'Ready. Press Mix now.' : 'Ready. Drag the waves, or Mix now.',
       fading: 'Mixing…',
       playing: !now.playing ? 'Paused.'
+        : now.wanted ? 'Loading the next song…'
         : !canMix() ? (room.host?.phase === 'idle' ? 'Waiting for the host to start.' : engine.ended && !room.host?.next ? 'That was the last song.' : 'In sync with the host.')
         : !now.nextId ? (engine.tracks.length > 1 ? 'Looking for the next song…' : engine.ended ? 'That was the last song. Add some more.' : 'This is the last song. Add some more.')
         : !Number.isFinite(left) ? ''

@@ -213,6 +213,8 @@
     /* ---- the songs ---- */
     .count { height: var(--count); padding: 2px 14px 0; }
     .count button { height: 22px; font-size: 12px; }
+    .count button[aria-pressed=true] { color: var(--lit); background: linear-gradient(#1f1f22, #28282c); box-shadow: inset 0 2px 4px #000a, inset 0 0 0 1px #0004, 0 0 0 1px #0c0c0e, 0 1px 0 1px #ffffff0d; }
+    .many { margin-left: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
     .list { flex: 1 1 var(--songs) !important; min-height: 92px; margin: 0 8px; overflow-y: auto; border-radius: 10px; background: #131315; box-shadow: var(--well); }
     .rows { position: relative; }
     .empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 0 40px; text-align: center; line-height: 16px; }
@@ -226,6 +228,11 @@
     .song.now .t, .song.next .t, .song.now .n div + div, .song.next .n div + div { color: var(--lit); }
     .song.now { background: #ffd23f12; }
     .song.done { opacity: .5; }
+    .song.held { opacity: .35; }
+    .song .n .icon { display: inline-block; margin: 0 4px 0 0; vertical-align: -2px; }
+    /* a request that needs an answer */
+    .song button { flex-shrink: 0; width: 30px; height: 28px; padding: 0; display: grid; place-content: center; }
+    .song button + button { margin-left: -4px; }
     .art { position: relative; flex-shrink: 0; width: 34px; height: 34px; display: grid; place-content: center; overflow: hidden; border-radius: 4px; color: #45454b; background: #242428; box-shadow: 0 1px 3px #000a; }
     footer { display: flex; align-items: center; height: 28px; padding: 0 8px 0 14px; font: 400 11.5px/14px var(--print); color: var(--dim); }
     footer span { flex: 1; }
@@ -270,7 +277,10 @@
     .ask .art { width: 38px; height: 38px; }
     .ask .t { font-weight: 500; }
     .ask .row { gap: 9px; }
-    .ask .row > .dim { flex-shrink: 0; }
+    .step { flex-shrink: 0; display: flex; align-items: center; gap: 5px; font: 500 12px/16px var(--print); color: var(--dim); }
+    .step.next, .step.now { color: var(--lit); }
+    .step.played { color: var(--soft); }
+    .ask.played .art, .ask.played .grow, .ask.declined .art, .ask.declined .grow { opacity: .55; }
     .ask .row + .row { margin-top: 8px; gap: 5px; }
     .ask button { flex: 1; height: 26px; padding: 0 8px; font-size: 12px; }
     .write { display: flex; gap: 6px; padding: 8px; }
@@ -347,6 +357,7 @@
   // Lines, and then any filled-in shapes.
   const SPEAKER = 'M4 9.5v5h3.2l4.3 3.8V5.7L7.2 9.5Z';
   const LENS = 'M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13M15.4 15.4 20 20M7.8 10.5h5.4';
+  const ROUND = 'M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18';
   const ICONS = {
     sound: ['M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8', SPEAKER],
     silent: ['M15.5 9.5l5 5M20.5 9.5l-5 5', SPEAKER],
@@ -360,6 +371,14 @@
     players: ['M3.5 5h17v11.5h-17ZM8.5 20h7'],
     record: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6M6.6 12A5.4 5.4 0 0 1 12 6.6'],
     list: ['M4 6h13M4 11h13M4 16h6M17 14v6.5M13.7 17.2h6.6'],
+    plus: ['M12 5.5v13M5.5 12h13'],
+    // where a requested song has got to
+    waiting: [`${ROUND}M12 7.4V12l3 2.2`],
+    declined: [`${ROUND}M9.2 9.2l5.6 5.6M14.8 9.2l-5.6 5.6`],
+    listed: [ROUND],
+    next: [`${ROUND}M9 8.6l3.6 3.4L9 15.4M15.4 8.6v6.8`],
+    now: [ROUND, 'M10.2 8.8v6.4l5-3.2Z'],
+    played: [`${ROUND}M7.8 12.4l2.9 2.9 5.6-6.2`],
   };
   const icon = (name, size = 18) => svg('svg', { class: 'icon', viewBox: '0 0 24 24', width: size, height: size, 'aria-hidden': 'true' },
     svg('path', { d: ICONS[name][0] }), ...(ICONS[name][1] ? [svg('path', { class: 'solid', d: ICONS[name][1] })] : []));
