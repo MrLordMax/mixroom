@@ -5,6 +5,26 @@
   const WIN = 512;
   const ENV_RATE = FS / HOP;
 
+  // The long jobs below are written in steps, with a `yield` every few milliseconds of work.
+  // inOneGo() does all the steps at once. inSteps() pauses now and then, so the page doesn't freeze.
+  const inOneGo = (job) => (...args) => {
+    const steps = job(...args);
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+    }
+  };
+  async function inSteps(steps, pause) {
+    let t = Date.now();
+    for (;;) {
+      const { done, value } = steps.next();
+      if (done) return value;
+      if (Date.now() - t < 10) continue;
+      await pause();
+      t = Date.now();
+    }
+  }
+
   function fft(re, im) {
     const n = re.length;
     for (let i = 1, j = 0; i < n; i++) {
@@ -43,7 +63,7 @@
   const hann = (n) => Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n));
 
   // Onset strength: how much new energy appears at each hop, with the local average removed.
-  function envelope(x) {
+  function* envelopeSteps(x) {
     const n = Math.max(0, Math.floor((x.length - WIN) / HOP) + 1);
     const w = hann(WIN);
     const bins = WIN / 2;
@@ -64,6 +84,7 @@
       }
       flux[f] = f ? s : 0;
       prev = mag;
+      if (f % 32 === 31) yield;
     }
     return liftPeaks(flux);
   }
@@ -112,7 +133,7 @@
     return flux.map(liftPeaks);
   }
 
-  function tempo(env) {
+  function* tempoSteps(env) {
     const n = env.length;
     let mean = 0;
     for (const v of env) mean += v / n;
@@ -126,6 +147,7 @@
       let s = 0;
       for (let i = l; i < n; i++) s += e[i] * e[i - l];
       ac[l] = (s / (n - l)) * (n / e0);
+      if (l % 64 === 0) yield;
     }
     // Allow a couple of hops of slack, so slightly uneven beats still register.
     const at = (lag) => {
@@ -162,6 +184,7 @@
     for (let bpm = best.bpm * 0.985; bpm <= best.bpm * 1.015; bpm += 0.04) {
       const p = power(bpm);
       if (p > fine.p) fine = { p, bpm };
+      yield;
     }
     return { bpm: fine.bpm, conf: Math.max(0, Math.min(1, best.raw * 2.5)) };
   }
@@ -172,7 +195,7 @@
   const CAM_MAJ = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1];
   const CAM_MIN = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10];
 
-  function key(x) {
+  function* keySteps(x) {
     const N = 8192;
     const w = hann(N);
     const chroma = new Float64Array(12);
@@ -194,6 +217,7 @@
         sum += v;
       }
       if (sum) for (let i = 0; i < 12; i++) chroma[i] += c[i] / sum;
+      yield;
     }
     const corr = (prof, root) => {
       const pm = prof.reduce((a, b) => a + b) / 12;
@@ -319,7 +343,11 @@
     return { score, rate: tempoOk ? rate : 1, tempoOk };
   }
 
-  const api = { FS, envelope, tempo, key, rms, loudRegion, align, beatPhase, matchRate, keyScore, match };
+  const envelope = inOneGo(envelopeSteps);
+  const tempo = inOneGo(tempoSteps);
+  const key = inOneGo(keySteps);
+
+  const api = { FS, envelope, tempo, key, envelopeSteps, tempoSteps, keySteps, inSteps, rms, loudRegion, align, beatPhase, matchRate, keyScore, match };
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.MixDSP = api;
 })();

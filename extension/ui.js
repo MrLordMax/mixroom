@@ -1,6 +1,8 @@
-// The panel shown on YouTube Music.
+// The panel shown on YouTube Music. look.js has its styles, and draws the turntables, lights and clock.
 (() => {
   const D = globalThis.MixDSP;
+  const Look = globalThis.MixLook;
+  const { icon, art } = Look;
   const engine = new globalThis.MixEngine();
   const room = new globalThis.MixRoomLink(engine);
   const settings = { name: '' };
@@ -16,178 +18,130 @@
     return el;
   }
 
-  // The same drawing as icons/logo.svg.
-  function logo() {
-    const make = (tag, props, ...kids) => {
-      const el = document.createElementNS('http://www.w3.org/2000/svg', tag);
-      for (const [k, v] of Object.entries(props)) el.setAttribute(k, v);
-      el.append(...kids);
-      return el;
-    };
-    return make('svg', { viewBox: '0 0 128 128', width: 26, height: 26, 'aria-hidden': 'true', style: 'flex-shrink:0' },
-      make('path', { fill: '#ffd23f', d: 'M34 4H94A30 30 0 0 1 124 34V78A30 30 0 0 1 94 108H60L36 125V108H34A30 30 0 0 1 4 78V34A30 30 0 0 1 34 4Z' }),
-      make('path', { fill: 'none', stroke: '#1b1b1e', 'stroke-width': 12, 'stroke-linecap': 'round', d: 'M28 28V84M46 32V52M64 50V70M82 32V52M100 28V84' }));
+  // For things updated many times a second: the page has no work to do unless they really change.
+  const put = (el, text) => el.textContent !== text && (el.textContent = text);
+  // What a button shows: a picture, with its name for screen readers and as a tip, or a picture and a word.
+  function face(button, name, label, word) {
+    if (button.face === name + label) return;
+    button.face = name + label;
+    button.replaceChildren(icon(name, word ? 17 : 18), ...(word ? [h('span', {}, label)] : []));
+    if (!word) button.ariaLabel = button.title = label;
   }
-
-  const CSS = `
-    :host { all: initial; }
-    * { box-sizing: border-box; }
-    .panel, .players { font: 14px/1.4 Roboto, system-ui, sans-serif; color: #f1f1f1; color-scheme: dark; }
-    .panel { position: fixed; top: 72px; right: 16px; bottom: 88px; width: 360px; z-index: 2147483000;
-      display: flex; flex-direction: column; background: #1b1b1e; border: 1px solid #38383d; border-radius: 12px;
-      box-shadow: 0 12px 40px #000a; overflow: hidden auto; }
-    [hidden] { display: none !important; }
-    header { display: flex; align-items: center; gap: 8px; padding: 12px 8px 12px 16px; }
-    header b { font-size: 16px; flex: 1; }
-    header, section, footer, .note { flex-shrink: 0; }
-    section { padding: 12px 16px; border-top: 1px solid #2d2d31; }
-    .row { display: flex; gap: 8px; align-items: center; }
-    .grow { flex: 1; min-width: 0; }
-    .dim { color: #a9a9b0; font-size: 12px; }
-    .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    button, input, select { font: inherit; color: inherit; border-radius: 8px; border: 1px solid #45454b; background: #28282c;
-      padding: 6px 12px; min-height: 34px; }
-    input { min-width: 0; width: 100%; }
-    button { cursor: pointer; white-space: nowrap; }
-    button:hover:not(:disabled) { background: #35353a; }
-    button:disabled, input:disabled { opacity: .45; cursor: default; }
-    button.main { background: #ffd23f; border-color: #ffd23f; color: #1b1b1e; font-weight: 600; }
-    button.main:hover:not(:disabled) { background: #ffdf73; }
-    button.plain { border: 0; background: none; padding: 6px 8px; color: #a9a9b0; }
-    :focus-visible { outline: 2px solid #ffd23f; outline-offset: 1px; }
-    .decks { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .deck { background: #242428; border: 1px solid #38383d; border-radius: 8px; padding: 8px 10px; min-width: 0; }
-    .deck.live { border-color: #ffd23f; }
-    .deck .t { font-weight: 600; }
-    .bar { height: 3px; background: #45454b; border-radius: 2px; margin-top: 8px; overflow: hidden; }
-    .bar i { display: block; height: 100%; width: 0; background: #ffd23f; }
-    .fader { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
-    .fader input { padding: 0; accent-color: #ffd23f; border: 0; background: none; }
-    .volume { display: flex; align-items: center; gap: 8px; margin-top: 8px; white-space: nowrap; }
-    .volume input { padding: 0; min-height: 28px; accent-color: #ffd23f; border: 0; background: none; }
-    .volume button { flex: 0 0 66px; min-height: 28px; padding: 2px 0; }
-    .timer { font-variant-numeric: tabular-nums; color: #ffd23f; }
-    .seg { display: flex; }
-    .seg button { border-radius: 0; flex: 1; padding: 6px 10px; }
-    .seg button:first-child { border-radius: 8px 0 0 8px; }
-    .seg button:last-child { border-radius: 0 8px 8px 0; border-left: 0; }
-    .seg button[aria-pressed=true] { background: #f1f1f1; color: #1b1b1e; border-color: #f1f1f1; }
-    label { display: block; }
-    label select { width: 100%; margin-top: 2px; }
-    .code { font: 600 22px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 3px; user-select: all; }
-    .list { flex: 1; min-height: 48px; overflow-y: auto; padding: 0 8px 8px; }
-    .song { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; }
-    .song .n { text-align: right; font-variant-numeric: tabular-nums; }
-    .song.now .t, .song.next .t { color: #ffd23f; }
-    .song.done { opacity: .5; }
-    .drop { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; gap: 12px; padding: 12px; background: #1b1b1ef2; }
-    .zone { flex: 1; display: grid; place-content: center; text-align: center; border: 2px dashed #6b6b73; border-radius: 10px; font-size: 16px; font-weight: 600; }
-    .zone * { pointer-events: none; }
-    .zone.over { border-color: #ffd23f; background: #ffd23f22; color: #ffd23f; }
-    .hoveradd { position: fixed; z-index: 2147482999; font: 600 13px/1.2 Roboto, system-ui, sans-serif; color: #1b1b1e; background: #ffd23f; border-color: #ffd23f; }
-    .hoveradd:hover:not(:disabled) { background: #ffdf73; }
-    .chat { position: fixed; right: 384px; bottom: 88px; width: 300px; height: min(460px, calc(100vh - 160px)); z-index: 2147483000; }
-    .panel.chat { top: auto; }
-    .people { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: 6px 0 10px; max-height: 76px; overflow-y: auto; }
-    .people span { max-width: 100%; padding: 2px 8px; font-size: 12px; background: #2d2d31; border-radius: 10px; }
-    .people .host { background: #ffd23f; color: #1b1b1e; font-weight: 600; }
-    .log { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
-    .log .by { font-weight: 600; font-size: 12px; color: #c9c9d0; }
-    .ask { margin-top: 2px; padding: 8px 10px; background: #242428; border: 1px solid #45454b; border-radius: 8px; }
-    .ask .row { margin-top: 8px; gap: 6px; flex-wrap: wrap; }
-    .ask button { font-size: 12px; min-height: 28px; padding: 3px 9px; }
-    .badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; font-size: 11px; line-height: 18px; text-align: center; color: #1b1b1e; background: #ffd23f; border-radius: 9px; }
-    @media (max-width: 760px) { .chat { right: 16px; } }
-    footer { margin-top: auto; padding: 8px 16px; border-top: 1px solid #2d2d31; }
-    .note { padding: 8px 16px; font-size: 13px; background: #2f2b1c; color: #ffe28a; }
-    .update { font-size: 13px; background: #ffd23f; color: #1b1b1e; }
-    .update a { color: inherit; font-weight: 600; }
-    .players { position: fixed; left: 16px; bottom: 88px; z-index: 2147483000; display: flex; gap: 8px; padding: 8px;
-      background: #1b1b1e; border: 1px solid #38383d; border-radius: 12px; }
-    .players.away { left: -3000px; }
-    .players iframe { width: 340px; height: 440px; border: 0; border-radius: 6px; background: #000; }
-    .players iframe:last-child { display: none; }
-    @media (max-height: 700px) { .panel { top: 8px; bottom: 8px; } }
-  `;
 
   const host = h('div', { id: 'mixroom' });
   const root = host.attachShadow({ mode: 'open' });
-  // Stop YouTube Music's keyboard shortcuts from firing while someone types here.
-  for (const type of ['keydown', 'keyup', 'keypress']) host.addEventListener(type, (e) => e.stopPropagation());
+  // quiet.js keeps every key pressed here away from YouTube Music, and passes it to this instead.
+  globalThis.MixRoomKey = (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    const field = e.composedPath()[0];
+    if (field === ui.join) join();
+    else if (field === ui.rename) ui.rename.blur();
+    else if (field === ui.say) sendMessage();
+  };
 
   const ui = {};
-  const deckCard = (name) => {
-    const c = { title: h('div', { className: 't cut' }), sub: h('div', { className: 'dim cut' }), fill: h('i') };
-    c.el = h('div', { className: 'deck' }, h('div', { className: 'dim' }, `Deck ${name}`), c.title, c.sub, h('div', { className: 'bar' }, c.fill));
-    return c;
-  };
-  const act = (fn) => () => Promise.resolve(fn()).catch((e) => note(e.message));
+
+  // ---- the panel, from top to bottom ----
 
   ui.note = h('div', { className: 'note', role: 'status', hidden: true });
-  ui.footer = h('footer', { className: 'dim' }, `Works best in Brave, with fewer ads. Version ${chrome.runtime.getManifest().version}`);
-  ui.cards = [deckCard('A'), deckCard('B')];
-  ui.fader = h('input', {
-    type: 'range', min: 0, max: 1, step: 0.005, value: 0, 'aria-label': 'Crossfader',
-    oninput: () => engine.setFader(Number(ui.fader.value)),
+  ui.mute = h('button', { className: 'plain', onclick: () => setVolume(engine.volume || 0.5, !engine.muted && engine.volume > 0) });
+  ui.volume = h('input', {
+    type: 'range', min: 0, max: 100, step: 1, 'aria-label': 'Your volume',
+    oninput: () => setVolume(Number(ui.volume.value) / 100, false),
   });
-  ui.play = h('button', { onclick: act(playButton) });
-  ui.cue = h('button', { title: 'Start the next song silently, in time with this one', onclick: act(() => engine.cue()) }, 'Cue');
-  ui.mix = h('button', { className: 'main grow', onclick: act(() => engine.mixNow()) }, 'Mix now');
-  ui.auto = h('button', { onclick: () => setAuto(true) }, 'Auto');
-  ui.manual = h('button', { onclick: () => setAuto(false) }, 'Manual');
-  ui.beats = h('select', { onchange: () => save({ beats: (engine.beats = Number(ui.beats.value)) }) },
-    [8, 16, 32].map((n) => h('option', { value: n }, `${n} beats`)));
-  ui.style = h('select', { onchange: () => save({ style: (engine.style = ui.style.value) }) },
-    [['smooth', 'Smooth'], ['rise', 'Rise'], ['bass', 'Bass swap']].map(([v, t]) => h('option', { value: v }, t)));
-  ui.hint = h('div', { className: 'dim', style: 'margin-top:8px' });
-  ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
-  ui.count = h('div', { className: 'dim grow' });
-  ui.list = h('div', { className: 'list' });
+  ui.loud = h('div', { className: 'volume', title: 'Your volume. It only changes what you hear.' }, ui.mute, ui.volume);
 
   ui.name = h('input', { placeholder: 'Needed to join a room', maxLength: 24, onchange: () => save({ name: ui.name.value.trim() }) });
-  ui.join = h('input', { placeholder: 'Room code', 'aria-label': 'Room code', onkeydown: (e) => e.key === 'Enter' && join() });
+  ui.join = h('input', { placeholder: 'Room code', 'aria-label': 'Room code' });
   ui.roomOff = h('div', {},
+    h('label', { className: 'row dim' }, h('span', {}, 'Your name'), ui.name),
     h('div', { className: 'row' }, h('div', { className: 'grow' }, ui.join), h('button', { onclick: join }, 'Join'),
-      h('button', { className: 'main', onclick: create }, 'Create room')),
-    h('label', { className: 'dim row', style: 'margin-top:8px' }, h('span', { style: 'white-space:nowrap' }, 'Your name'), ui.name));
+      h('button', { className: 'main', onclick: create }, 'Create room')));
   ui.code = h('div', { className: 'code' });
-  ui.people = h('div', { className: 'dim cut' });
-  ui.copy = h('button', { onclick: copyCode }, 'Copy code');
+  ui.people = h('div', { className: 'here dim cut' });
+  ui.copy = h('button', { 'aria-label': 'Copy code', title: 'Copy the room code', onclick: copyCode }, 'Copy');
   ui.chatButton = h('button', { onclick: () => openChat(chat.hidden) }, 'Chat');
   ui.roomOn = h('div', {},
     h('div', { className: 'row' }, h('div', { className: 'grow' }, ui.code), ui.chatButton, ui.copy, h('button', { onclick: () => room.leave() }, 'Leave')),
     ui.people);
 
-  ui.controls = h('div', {},
-    h('div', { className: 'row' }, ui.play, ui.cue, ui.mix),
-    h('div', { className: 'row', style: 'margin-top:10px;align-items:end' },
-      h('div', { className: 'seg' }, ui.auto, ui.manual),
-      h('label', { className: 'dim grow' }, 'Length', ui.beats),
-      h('label', { className: 'dim grow' }, 'Style', ui.style)));
-  ui.mute = h('button', { onclick: () => setVolume(engine.volume || 0.5, !engine.muted && engine.volume > 0) });
-  ui.volume = h('input', {
-    type: 'range', min: 0, max: 100, step: 1, 'aria-label': 'Your volume',
-    oninput: () => setVolume(Number(ui.volume.value) / 100, false),
+  ui.decks = [new Look.Deck(), new Look.Deck(true)];
+  ui.clock = new Look.Clock();
+  ui.timer = h('span', { className: 'timer unseen', role: 'timer' });
+  ui.meters = h('canvas', { className: 'meters', 'aria-hidden': 'true' });
+  const booth = h('div', { className: 'booth' }, ui.decks[0].el,
+    h('div', { className: 'middle' }, h('div', { className: 'clock', title: 'How long this session has been running' }, ui.clock.el, ui.timer), ui.meters),
+    ui.decks[1].el);
+
+  ui.tracks = ['A', 'B'].map((name) => {
+    const c = {
+      title: h('div', { className: 't cut' }), by: h('div', { className: 'by dim cut' }), facts: h('span', { className: 'cut' }), time: h('span', { className: 'time' }),
+      whole: h('canvas', { className: 'whole', 'aria-hidden': 'true' }), fill: h('i'),
+    };
+    c.el = h('div', { className: 'track' }, h('div', { className: 'name' }, h('span', { className: 'tag', title: `Deck ${name}` }, name), c.title), c.by,
+      h('div', { className: 'about' }, c.facts, c.time), c.whole, h('div', { className: 'bar' }, c.fill));
+    return c;
   });
-  ui.percent = h('span', { style: 'width:34px;text-align:right' });
-  ui.timer = h('span', { className: 'timer', role: 'timer', title: 'How long this session has been running' });
-  ui.listHead = h('section', { className: 'row' }, ui.count, ui.usePage);
-  ui.showPlayers = h('button', { className: 'plain', onclick: () => ((ui.wantPlayers = !ui.wantPlayers), quick()) }, 'Show players');
+  ui.wave = h('canvas', {
+    role: 'img', 'aria-label': 'Waveforms of both songs. The red line is now.',
+    title: 'Deck A is above and deck B below. Yellow is the bass, and the white marks are the beats. After Cue, drag this to move the next song.',
+  });
+  ui.waves = h('div', { className: 'waves' }, ui.wave);
+  ui.hint = h('div', { className: 'grow' });
+  ui.zoom = h('button', { className: 'plain', onclick: () => save({ zoom: !settings.zoom }) });
+  ui.status = h('div', { className: 'status' }, ui.hint, ui.zoom);
+
+  ui.lamps = ['A', 'B'].map((name) => h('span', { className: 'lamp', 'aria-hidden': 'true' }, name));
+  ui.fader = h('input', { type: 'range', min: 0, max: 1, step: 0.005, value: 0, 'aria-label': 'Crossfader', oninput: moveFader });
+  ui.auto = h('button', { title: 'Picks the best match and mixes as each song ends', onclick: () => control({ do: 'auto', on: true }) }, 'Auto');
+  ui.manual = h('button', { title: 'You choose when to mix', onclick: () => control({ do: 'auto', on: false }) }, 'Manual');
+  ui.play = h('button', { className: 'round', onclick: () => control({ do: 'play', on: !shown().playing }) });
+  ui.cue = h('button', { className: 'round cue', title: 'Start the next song silently, in time with this one', onclick: () => control({ do: 'cue' }) }, 'Cue');
+  ui.flash = h('i');
+  ui.mix = h('button', { className: 'main mix', onclick: () => control({ do: 'mix' }) }, ui.flash, h('span', {}, 'Mix now'));
+  const jumpButton = (beats, label, ...show) => h('button', { title: label, 'aria-label': label, onclick: () => control({ do: 'jump', beats }) }, ...show);
+  ui.place = h('output', { title: 'Where the cued song is' });
+  const [back, on] = [[-8, -4, -1], [1, 4, 8]].map((some) => some.map((n) =>
+    jumpButton(n, `${n < 0 ? 'Back' : 'Forward'} ${Math.abs(n) === 1 ? '1 beat' : `${Math.abs(n)} beats`}`, n < 0 ? `\u2212${-n}` : `+${n}`)));
+  ui.jumps = h('div', { className: 'jumps row off', role: 'group', 'aria-label': 'Move the cued song' },
+    jumpButton(0, 'Start the cued song again on the next bar', icon('start', 15)), back, ui.place, on);
+  ui.beats = h('select', { onchange: () => control({ do: 'beats', beats: Number(ui.beats.value) }) },
+    [8, 16, 32].map((n) => h('option', { value: n }, `${n} beats`)));
+  ui.style = h('select', { onchange: () => control({ do: 'style', style: ui.style.value }) },
+    Object.entries(globalThis.MixEngine.STYLES).map(([v, t]) => h('option', { value: v }, t)));
+  ui.desk = h('div', { className: 'desk' },
+    h('div', { className: 'xfade' }, ui.lamps[0], h('div', { className: 'slot' }, ui.fader), ui.lamps[1]),
+    h('div', { className: 'row' }, h('div', { className: 'seg' }, ui.auto, ui.manual), ui.play, ui.cue, ui.mix),
+    ui.jumps,
+    h('div', { className: 'row' }, h('label', { className: 'pick' }, 'Length', ui.beats), h('label', { className: 'pick' }, 'Style', ui.style)));
+
+  ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
+  ui.count = h('div', { className: 'dim grow' });
+  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.usePage);
+  ui.rows = h('div', { className: 'rows' });
+  ui.empty = h('div', { className: 'empty dim' }, icon('list', 24), 'Open a playlist, or drag songs here from anywhere on YouTube Music.');
+  ui.list = h('div', { className: 'list', onscroll: () => renderRows() }, ui.rows, ui.empty);
+
+  ui.version = h('span', {}, `Works best in Brave, with fewer ads. Version ${chrome.runtime.getManifest().version}`);
+  ui.showPlayers = h('button', { className: 'plain', onclick: () => ((ui.wantPlayers = !ui.wantPlayers), quick()) }, icon('players', 16));
+  ui.footer = h('footer', {}, ui.version, ui.showPlayers);
+
   const panel = h('div', { className: 'panel', role: 'region', 'aria-label': 'MixRoom', hidden: true },
-    h('header', {}, logo(), h('b', {}, 'MixRoom'), ui.timer, ui.showPlayers,
-      h('button', { className: 'plain', 'aria-label': 'Close panel', onclick: () => (panel.hidden = true) }, '✕')),
-    ui.note,
-    h('section', {}, ui.roomOff, ui.roomOn),
-    h('section', {}, h('div', { className: 'decks' }, ui.cards.map((c) => c.el)),
-      ui.faderRow = h('div', { className: 'fader dim' }, 'A', ui.fader, 'B'), ui.controls, ui.hint,
-      h('div', { className: 'volume dim', title: 'Only changes what you hear' }, 'Your volume', ui.volume, ui.percent, ui.mute)),
-    ui.listHead, ui.list,
-    ui.footer);
+    h('header', {}, Look.logo(), h('b', {}, 'MixRoom'), ui.loud,
+      h('button', { className: 'plain', 'aria-label': 'Close panel', title: 'Close', onclick: () => (panel.hidden = true) }, icon('close'))),
+    h('div', { className: 'body' },
+      h('div', { className: 'room' }, ui.roomOff, ui.roomOn),
+      booth,
+      h('div', { className: 'screen' }, h('div', { className: 'tracks' }, ui.tracks.map((c) => c.el)), ui.waves, ui.status),
+      ui.desk, ui.listHead, ui.list),
+    ui.footer, ui.note);
+
+  // ---- chat, dropping songs in, and the players ----
+
   ui.headcount = h('b', {});
   ui.names = h('div', { className: 'people' });
   ui.rename = h('input', {
     maxLength: 24,
-    onkeydown: (e) => e.key === 'Enter' && ui.rename.blur(),
     onchange: () => {
       const name = ui.rename.value.trim();
       if (name) {
@@ -199,15 +153,14 @@
     },
   });
   ui.log = h('div', { className: 'log', role: 'log', 'aria-label': 'Chat messages' });
-  ui.say = h('input', { placeholder: 'Message', 'aria-label': 'Message', maxLength: 300, onkeydown: (e) => e.key === 'Enter' && sendMessage() });
+  ui.say = h('input', { placeholder: 'Message', 'aria-label': 'Message', maxLength: 300 });
   const chat = h('div', { className: 'panel chat', role: 'region', 'aria-label': 'Room chat', hidden: true },
-    h('header', {}, ui.headcount, h('button', { className: 'plain', 'aria-label': 'Close chat', onclick: () => openChat(false) }, '✕')),
-    h('section', { style: 'padding-top:8px' }, ui.names,
-      h('label', { className: 'dim row' }, h('span', { style: 'white-space:nowrap' }, 'Change your name'), ui.rename)),
+    h('header', {}, ui.headcount, h('button', { className: 'plain', 'aria-label': 'Close chat', title: 'Close', onclick: () => openChat(false) }, icon('close'))),
+    h('div', { className: 'names' }, ui.names, h('label', { className: 'row dim' }, h('span', {}, 'Change your name'), ui.rename)),
     ui.log,
-    h('section', { className: 'row' }, ui.say, h('button', { className: 'main', onclick: sendMessage }, 'Send')));
+    h('div', { className: 'write' }, ui.say, h('button', { className: 'main', onclick: sendMessage }, 'Send')));
   ui.players = h('div', { className: 'players away' }, engine.decks.map((d) => d.frame));
-  const zone = (label, sub, next) => {
+  const zone = (picture, label, sub, next) => {
     const el = h('div', {
       className: 'zone',
       ondragover: (e) => (e.preventDefault(), el.classList.add('over')),
@@ -220,16 +173,17 @@
         if (track) addSong(track, next);
         else note(group ? "That's an album or playlist. Open it, then drag a song from it." : "That isn't a song.");
       },
-    }, label, h('div', { className: 'dim' }, sub));
+    }, icon(picture, 40), label, h('div', { className: 'dim' }, sub));
     return el;
   };
   ui.dropNext = h('div', {}, 'Play next');
-  ui.dropAdd = zone('Add to list', 'Auto will play it when it matches', false);
+  ui.dropAdd = zone('list', 'Add to list', 'Auto will play it when it matches', false);
   ui.dropHelp = h('span', {});
-  ui.drop = h('div', { className: 'drop', hidden: true }, zone(ui.dropNext, ui.dropHelp, true), ui.dropAdd);
+  ui.drop = h('div', { className: 'drop', hidden: true }, zone('record', ui.dropNext, ui.dropHelp, true), ui.dropAdd);
   panel.append(ui.drop);
-  ui.hoverAdd = h('button', { className: 'hoveradd', hidden: true, onclick: () => hovered && addSong(trackFromRow(hovered), true) }, 'Play next');
-  root.append(h('style', { textContent: CSS }), panel, chat, ui.players, ui.hoverAdd);
+  ui.hoverAdd = h('button', { className: 'main hoveradd', hidden: true, onclick: () => hovered && addSong(trackFromRow(hovered), true) }, 'Play next');
+  const dock = h('div', { className: 'dock', style: `--metal: ${Look.metal()}` }, panel, chat);
+  root.append(h('style', { textContent: Look.CSS }), dock, ui.players, ui.hoverAdd);
   document.body.append(host);
 
   // ---- chat ----
@@ -248,27 +202,27 @@
     ui.say.focus();
   }
 
-  function accept(m, next) {
-    addSong(m.song, next);
-    room.answer(m.id, next ? 'next' : 'added');
-  }
-
   const ANSWERS = { next: 'Playing next', added: 'Added to the list', declined: 'Declined' };
 
+  // Whoever is reading older messages isn't moved away from them.
+  const chatAtEnd = () => ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 40;
+
   function renderChat() {
-    const atEnd = ui.log.scrollHeight - ui.log.scrollTop - ui.log.clientHeight < 40;
+    const atEnd = chatAtEnd();
+    let last = null; // who wrote the message above. Their name is not repeated.
     ui.log.replaceChildren(...room.messages.map((m) => {
-      if (!m.from) return h('div', { className: 'dim' }, m.text);
-      const by = h('div', { className: 'by' }, m.from === room.me ? 'You' : m.name);
-      if (!m.song) return h('div', {}, by, m.text);
-      return h('div', {}, by, h('div', { className: 'ask' },
-        h('div', { className: 'dim' }, 'Song request'), h('div', { className: 't' }, m.song.title), h('div', { className: 'dim' }, m.song.artist),
-        m.answer ? h('div', { className: 'dim', style: 'margin-top:4px' }, ANSWERS[m.answer] ?? '')
-          : room.role === 'host' ? h('div', { className: 'row' },
-            h('button', { className: 'main', onclick: () => accept(m, true) }, 'Play next'),
-            h('button', { onclick: () => accept(m, false) }, 'Add to list'),
-            h('button', { onclick: () => room.answer(m.id, 'declined') }, 'Decline'))
-          : h('div', { className: 'dim', style: 'margin-top:4px' }, 'Waiting for the host')));
+      const again = m.from === last;
+      last = m.song ? null : m.from;
+      if (!m.from) return h('div', { className: 'event dim' }, m.text);
+      const mine = m.from === room.me;
+      const className = `msg${mine ? ' mine' : ''}`;
+      if (!m.song) return h('div', { className }, h('div', { className: mine ? 'unseen' : 'from', hidden: again }, mine ? 'You' : m.name), h('p', {}, m.text));
+      return h('div', { className: `${className} asks` }, h('div', { className: 'from' }, mine ? 'Your song request' : `${m.name} \u00b7 Song request`),
+        h('div', { className: 'ask' },
+          h('div', { className: 'row' }, art(m.song.id, m.id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, m.song.title), h('div', { className: 'dim cut' }, m.song.artist)),
+            m.answer || !canMix() ? h('div', { className: 'dim' }, m.answer ? ANSWERS[m.answer] ?? '' : 'Waiting') : null),
+          !m.answer && canMix() ? h('div', { className: 'row' }, [['next', 'Play next'], ['added', 'Add to list'], ['declined', 'Decline']].map(([answer, text]) =>
+            h('button', { className: answer === 'next' ? 'main' : '', onclick: () => control({ do: 'answer', id: m.id, answer }) }, text))) : null));
     }));
     if (atEnd) ui.log.scrollTop = ui.log.scrollHeight;
   }
@@ -279,13 +233,87 @@
       if (mine) note(`"${m.song.title}": ${ANSWERS[m.answer].toLowerCase()}.`);
     } else if (m?.from && !mine) {
       if (chat.hidden) unread++;
-      if (m.song && room.role === 'host') note(`${m.name} requested "${m.song.title}".`);
+      if (m.song && canMix()) note(`${m.name} requested "${m.song.title}".`);
     }
     renderChat();
     render();
   });
 
   // ---- actions ----
+
+  // The host and managers control the music, and so does anyone mixing on their own.
+  const canMix = () => room.role !== 'guest' || room.manager;
+
+  // What the controls show: this player, or the host's for a manager.
+  function shown() {
+    if (!room.manager) return engine;
+    const s = room.host;
+    if (!s) return { phase: 'idle', playing: false, nextId: null, auto: true, beats: 16, style: 'smooth' };
+    return { ...s, playing: s.playing || s.phase === 'loading', nextId: s.next?.id ?? null };
+  }
+
+  // Every music control goes through here. A manager's are carried out by the host's browser.
+  async function control(action) {
+    try {
+      const text = room.manager ? room.control(action) : await run(action);
+      if (text) note(text);
+    } catch (e) {
+      note(e.message);
+    }
+  }
+
+  // Carries out a control on this player. Returns a message for whoever used it, if there is one.
+  function run(m) {
+    if (m.do === 'play') return play(m.on);
+    if (m.do === 'jump') return engine.jump(m.beats);
+    if (m.do === 'cue') return engine.cue();
+    if (m.do === 'mix') return engine.mixNow();
+    if (m.do === 'song') return engine.track(m.id) && clickSong(m.id);
+    if (m.do === 'add') return addTrack(m.song, m.next);
+    if (m.do === 'list') return useList(m.tracks);
+    if (m.do === 'answer') return answer(m.id, m.answer);
+    if (m.do === 'fader') {
+      // A late message must not move the fader of the mix after it.
+      if (m.id === engine.idle.id) engine.setFader(engine.live === 0 ? m.p : 1 - m.p);
+      return;
+    }
+    // The rest are settings: auto, beats and style.
+    const value = m.do === 'auto' ? m.on : m[m.do];
+    engine[m.do] = value;
+    save({ [m.do]: value });
+    engine.changed(); // lets the room know
+  }
+
+  room.addEventListener('control', async ({ detail: { name, action, reply } }) => {
+    try {
+      const text = await run(action);
+      if (text) reply(text);
+      if (action.do === 'add') note(`${name} added "${action.song.title}".`);
+      if (action.do === 'list') note(`${name} changed the playlist.`);
+    } catch (e) {
+      reply(e.message);
+    }
+  });
+
+  // A manager's crossfader sends its newest position a few times a second.
+  let faderTimer = null;
+  let faderAt = 0;
+  function moveFader() {
+    faderAt = Number(ui.fader.value);
+    if (!room.manager) return void engine.setFader(faderAt);
+    faderTimer ??= setTimeout(() => {
+      faderTimer = null;
+      // Which deck is live can differ between people, so send how far the mix has come instead.
+      if (room.manager && room.host?.loaded) control({ do: 'fader', id: room.host.loaded, p: engine.live === 0 ? faderAt : 1 - faderAt });
+    }, 60);
+  }
+
+  function answer(id, answer) {
+    const m = room.messages.find((x) => x.id === id);
+    if (!m?.song || m.answer) return;
+    room.answer(id, answer);
+    if (answer !== 'declined') return addTrack(m.song, answer === 'next');
+  }
 
   let noteTimer;
   function note(text) {
@@ -306,30 +334,29 @@
     save({ volume: engine.volume, muted });
   }
 
-  function setAuto(on) {
-    engine.auto = on;
-    save({ auto: on });
-  }
-
   function quietPage() {
     document.querySelector('video')?.pause();
   }
 
-  function playButton() {
-    if (engine.phase !== 'idle') return engine.toggle();
-    if (!engine.tracks.length) return note('Open a playlist first.');
+  function play(on) {
+    if (engine.phase !== 'idle') return on === engine.playing ? undefined : engine.toggle(on);
+    if (!engine.tracks.length) return 'Open a playlist first.';
     quietPage();
     return engine.playNow(engine.tracks[0].id);
   }
 
   function addSong(track, next) {
-    if (room.role === 'guest') return note(room.request(track));
+    if (!canMix()) return note(room.request(track));
+    control({ do: 'add', song: track, next });
+  }
+
+  function addTrack(track, next) {
     engine.add(track);
-    if (!next) return note(`Added "${track.title}" to the list.`);
+    if (!next) return `Added "${track.title}" to the list.`;
     if (engine.phase === 'idle') return clickSong(track.id);
-    if (track.id === engine.cur.id) return note('That song is already playing.');
+    if (track.id === engine.cur.id) return 'That song is already playing.';
     engine.pick(track.id);
-    note(`"${track.title}" is next. Press Mix now to bring it in straight away.`);
+    return `"${track.title}" is next. Press Mix now to bring it in straight away.`;
   }
 
   // ---- adding songs from anywhere on YouTube Music ----
@@ -377,8 +404,8 @@
     showDrop();
   }
   function showDrop() {
-    const guest = room.role === 'guest';
-    ui.dropNext.textContent = guest ? 'Request this song' : engine.phase === 'idle' ? 'Play now' : 'Play next';
+    const guest = !canMix();
+    ui.dropNext.textContent = guest ? 'Request this song' : shown().phase === 'idle' ? 'Play now' : 'Play next';
     ui.dropHelp.textContent = guest ? 'The host decides what plays' : 'Drop here to choose this song';
     ui.dropAdd.hidden = guest;
     ui.drop.hidden = false;
@@ -396,9 +423,9 @@
     ui.hoverAdd.hidden = !track;
     if (!track) return;
     hovered.draggable = true;
-    ui.hoverAdd.textContent = room.role === 'guest' ? 'Request' : engine.phase === 'idle' ? 'Play in MixRoom' : 'Play next';
+    ui.hoverAdd.textContent = !canMix() ? 'Request' : shown().phase === 'idle' ? 'Play in MixRoom' : 'Play next';
     const row = hovered.getBoundingClientRect();
-    const right = Math.min(row.right, (chat.hidden ? panel : chat).getBoundingClientRect().left) - 12;
+    const right = Math.min(row.right, dock.getBoundingClientRect().left) - 12;
     ui.hoverAdd.style.left = `${right - ui.hoverAdd.offsetWidth}px`;
     ui.hoverAdd.style.top = `${row.top + (Math.min(row.height, 64) - ui.hoverAdd.offsetHeight) / 2}px`;
   });
@@ -419,7 +446,7 @@
   document.addEventListener('play', (e) => {
     if (engine.phase === 'idle' || e.target.ownerDocument !== document) return;
     e.target.pause();
-    note(room.role === 'guest' ? 'The host is choosing the music. Drag that song here to request it.' : 'To add that song to the mix, drag it here or use its Play next button.');
+    note(!canMix() ? 'The host is choosing the music. Drag that song here to request it.' : 'To add that song to the mix, drag it here or use its Play next button.');
   }, true);
 
   function clickSong(id) {
@@ -454,7 +481,7 @@
     engine.stop();
     engine.setTracks([]);
     engine.start(); // needs this click to be allowed to play sound
-    room.join(code, name);
+    room.join(code, name, settings.rooms?.[code]);
   }
 
   async function copyCode() {
@@ -473,39 +500,60 @@
     return u.pathname === '/playlist' ? u.searchParams.get('list') : u.pathname.startsWith('/browse/') ? u.pathname : null;
   };
 
-  function readPage() {
-    const rows = document.querySelectorAll(
-      ':is(ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer) ytmusic-responsive-list-item-renderer'
-    );
+  const pageRows = () => document.querySelectorAll(
+    ':is(ytmusic-playlist-shelf-renderer, ytmusic-shelf-renderer) ytmusic-responsive-list-item-renderer');
+  // Reading a row is slow, so each is read once, unless the page puts another song in it.
+  const seenRows = new WeakMap();
+
+  function readPage(rows = pageRows()) {
     return [...rows].flatMap((r) => {
       const href = r.querySelector('a[href*="watch?v="]')?.getAttribute('href');
-      const id = href && new URL(href, location.origin).searchParams.get('v');
-      if (!id || r.hasAttribute('unplayable')) return [];
-      return [{
+      if (!href || r.hasAttribute('unplayable')) return [];
+      const seen = seenRows.get(r);
+      if (seen?.href === href) return [seen.track];
+      const id = new URL(href, location.origin).searchParams.get('v');
+      if (!id) return [];
+      const track = {
         id,
         title: r.querySelector('.title')?.textContent.trim() || 'Untitled',
         artist: r.querySelector('.secondary-flex-columns')?.textContent.trim().replace(/\s+/g, ' ') || '',
-      }];
+      };
+      seenRows.set(r, { href, track });
+      return [track];
     });
   }
 
   let source = null;
+  let rowCount = 0; // rows on the page when it was last read
   function loadPage(force) {
     const list = pageList();
-    if (!list || engine.follower) return;
-    const tracks = readPage();
+    if (!list || (engine.follower && !(force && room.manager))) return;
+    const rows = pageRows();
+    if (!force && list === source && rows.length === rowCount) return;
+    rowCount = rows.length;
+    const tracks = readPage(rows);
     if (tracks.length < 2) return force && note('No songs found on this page yet.');
+    if (room.manager) return control({ do: 'list', tracks });
     // Long playlists load more rows as the page scrolls, so keep adding them.
     const own = engine.tracks.filter((t) => t.added);
     const listed = engine.tracks.length - own.length;
     const grew = list === source && tracks.length > listed + own.filter((t) => tracks.some((x) => x.id === t.id)).length;
     if (!force && !grew && listed) return;
+    useList(tracks);
     source = list;
-    engine.setTracks([...own, ...tracks]);
+  }
+
+  // Swaps the playlist, keeping songs added by hand and the ones already on the decks.
+  function useList(tracks) {
+    source = null; // a manager's playlist isn't the one on this page
+    const listed = new Set(tracks.map((t) => t.id));
+    const onDeck = (t) => !listed.has(t.id) && (t.id === engine.cur.id || t.id === engine.idle.id);
+    const keep = engine.tracks.filter((t) => t.added || onDeck(t)).map((t) => ({ ...t, added: true }));
+    engine.setTracks([...keep, ...tracks]);
   }
   setInterval(() => {
     loadPage(false);
-    ui.usePage.hidden = engine.follower || !pageList() || pageList() === source;
+    ui.usePage.hidden = !pageList() || (!room.manager && (engine.follower || pageList() === source));
   }, 1500);
 
   // ---- drawing ----
@@ -517,10 +565,74 @@
     return engine.failed.has(id) ? "Can't play" : engine.unscanned.has(id) ? 'No BPM' : '';
   };
 
-  let listSig = '';
+  // The host gets a button beside each guest. Redrawn only when it changes, so clicks aren't lost.
+  let peopleSig = '';
+  function renderPeople() {
+    const hosting = room.role === 'host';
+    const sig = JSON.stringify([hosting, room.me, room.people]);
+    if (sig === peopleSig) return;
+    peopleSig = sig;
+    const atEnd = chatAtEnd();
+    ui.names.classList.toggle('manage', hosting);
+    ui.names.replaceChildren(...room.people.map((p) => {
+      const job = p.host ? 'host' : p.manager ? 'manager' : '';
+      const chip = h('span', { className: `cut ${job}` }, p.name + (job && ` · ${job}`) + (p.id === room.me ? ' (you)' : ''));
+      if (!hosting || p.host) return chip;
+      return h('div', { className: 'person' }, chip, h('button', {
+        title: p.manager ? 'They will only be able to chat and request songs' : 'Lets them choose songs, mix and answer requests',
+        'aria-label': p.manager ? `Remove ${p.name} as manager` : `Make ${p.name} a manager`,
+        onclick: () => {
+          const problem = room.setManager(p.id, !p.manager);
+          if (problem) note(problem);
+        },
+      }, p.manager ? 'Remove manager' : 'Make manager'));
+    }));
+    if (atEnd) ui.log.scrollTop = ui.log.scrollHeight; // a longer list leaves less room for the chat
+  }
+
+  // Only the songs in view are drawn, so a playlist of thousands is as quick as a short one.
+  const ROW = 46;
+  let rowsSig = '';
+  function renderRows() {
+    const { tracks, cur, info, played } = engine;
+    const from = info[cur.id];
+    const { nextId } = shown();
+    const first = Math.max(0, Math.floor(ui.list.scrollTop / ROW) - 6);
+    const last = Math.ceil((ui.list.scrollTop + ui.list.clientHeight) / ROW) + 6;
+    const rows = tracks.slice(first, last).map((t) => {
+      const m = from && info[t.id] && t.id !== cur.id ? D.match(from, info[t.id]) : null;
+      const state = t.id === cur.id ? 'now' : t.id === nextId ? 'next' : played.has(t.id) ? 'done' : '';
+      const tag = state === 'now' ? 'Playing' : state === 'next' ? 'Next' : m ? `${Math.round(m.score * 100)}% match` : '';
+      return [t.id, t.title, t.artist, state, facts(t.id), tag];
+    });
+    const sig = JSON.stringify([first, tracks.length, rows]);
+    if (sig === rowsSig) return;
+    rowsSig = sig;
+    ui.rows.style.height = `${tracks.length * ROW}px`;
+    ui.rows.replaceChildren(...rows.map(([id, title, artist, state, about, tag], i) =>
+      h('button', { className: `song ${state}`, style: `top:${(first + i) * ROW}px`, title: 'Play this next', onclick: () => control({ do: 'song', id }) },
+        art(id), h('div', { className: 'grow' }, h('div', { className: 't cut' }, title), h('div', { className: 'dim cut' }, artist)),
+        h('div', { className: 'n dim' }, h('div', {}, about || '\u2013'), h('div', {}, tag)))));
+  }
+
+  // Remembers the room, so whoever created it is still its owner after a refresh.
+  function keepRoom() {
+    const { code, owner, me, key } = room;
+    if (settings.lastRoom?.code === code && (owner !== me || settings.rooms?.[code] === key)) return;
+    if (owner === me) {
+      const others = Object.entries(settings.rooms ?? {}).filter(([c]) => c !== code);
+      settings.rooms = Object.fromEntries([...others.slice(-19), [code, key]]);
+    }
+    settings.lastRoom = { code, at: Date.now() };
+    chrome.storage.local.set({ settings });
+    ui.join.value = code;
+  }
+
   let wasOn = false;
+  let wasManager = false;
   function render() {
     const inRoom = room.status === 'on';
+    if (inRoom) keepRoom();
     if (inRoom && !wasOn) {
       chat.hidden = false;
       ui.rename.value = room.name;
@@ -533,66 +645,69 @@
     wasOn = inRoom || (wasOn && !!room.role);
     const count = room.people.length;
     ui.headcount.textContent = !inRoom ? 'Reconnecting…' : count === 1 ? '1 person here' : `${count} people here`;
-    ui.names.replaceChildren(...room.people.map((p) =>
-      h('span', { className: p.host ? 'cut host' : 'cut' }, p.name + (p.host ? ' · host' : '') + (p.id === room.me ? ' (you)' : ''))));
+    renderPeople();
+    if (room.manager !== wasManager) {
+      wasManager = room.manager;
+      if (room.role === 'guest') note(wasManager ? "You're a manager now. You can choose songs and mix." : "You're no longer a manager.");
+      renderChat();
+    }
     ui.say.disabled = ui.rename.disabled = !inRoom;
     ui.chatButton.replaceChildren('Chat', ...(unread ? [h('span', { className: 'badge' }, String(unread))] : []));
-    const guest = room.role === 'guest';
-    const { phase } = engine;
+    ui.chatButton.setAttribute('aria-expanded', !chat.hidden);
+    const guest = !canMix();
+    dock.classList.toggle('listen', guest);
+    const now = shown();
+    const { phase } = now;
     ui.roomOff.hidden = !!room.role;
     ui.roomOn.hidden = !room.role;
-    ui.code.textContent = room.status === 'on' ? room.code : room.recovering ? 'Reconnecting…' : 'Connecting…';
-    ui.copy.hidden = room.status !== 'on';
+    ui.code.textContent = inRoom ? room.code : room.recovering ? 'Reconnecting…' : 'Connecting…';
+    ui.code.classList.toggle('wait', !inRoom);
+    ui.copy.hidden = !inRoom;
     ui.people.textContent = room.people.length
-      ? `${count === 1 ? '1 person' : `${count} people`} here: ${room.people.map((p) => p.name + (p.host ? ' (host)' : '')).join(', ')}`
+      ? `${count === 1 ? '1 person' : `${count} people`} here: ${room.people.map((p) => p.name + (p.host ? ' (host)' : p.manager ? ' (manager)' : '')).join(', ')}`
       : room.found ? 'Found the room. Connecting to the host…' : 'Finding the room…';
-    ui.controls.hidden = ui.faderRow.hidden = guest;
-    ui.listHead.hidden = ui.list.hidden = guest;
-    ui.play.textContent = phase === 'idle' ? 'Start' : engine.playing ? 'Pause' : 'Play';
-    ui.cue.disabled = ui.mix.disabled = phase !== 'playing' || !engine.playing || engine.tracks.length < 2;
-    ui.auto.setAttribute('aria-pressed', engine.auto);
-    ui.manual.setAttribute('aria-pressed', !engine.auto);
-    ui.beats.value = engine.beats;
-    ui.style.value = engine.style;
+    ui.desk.hidden = ui.listHead.hidden = ui.list.hidden = guest;
+    face(ui.play, now.playing ? 'pause' : 'play', phase === 'idle' ? 'Start' : now.playing ? 'Pause' : 'Play', true);
+    ui.play.classList.toggle('go', phase === 'idle' && engine.tracks.length > 0);
+    const canStart = phase === 'playing' && engine.tracks.length >= 2;
+    ui.cue.disabled = !now.playing || !canStart;
+    ui.cue.classList.toggle('wait', phase === 'cueing');
+    ui.cue.classList.toggle('on', phase === 'cued');
+    // Mix now also finishes a mix that was started with Cue.
+    ui.mix.disabled = !now.playing || !(canStart || phase === 'cued' || (phase === 'cueing' && engine.mixInfo?.manual));
+    ui.auto.setAttribute('aria-pressed', now.auto);
+    ui.manual.setAttribute('aria-pressed', !now.auto);
+    ui.beats.value = now.beats;
+    ui.style.value = now.style;
     const silent = engine.muted || engine.volume === 0;
     ui.volume.value = engine.muted ? 0 : Math.round(engine.volume * 100);
-    ui.percent.textContent = `${ui.volume.value}%`;
-    ui.mute.textContent = silent ? 'Unmute' : 'Mute';
+    ui.volume.style.setProperty('--v', `${ui.volume.value}%`);
+    ui.loud.classList.toggle('silent', silent);
+    face(ui.mute, silent ? 'silent' : 'sound', silent ? 'Unmute' : 'Mute');
+    face(ui.zoom, settings.zoom ? 'further' : 'closer', settings.zoom ? 'Zoom out' : 'Zoom in');
 
-    const next = guest ? room.host?.next : engine.track(engine.nextId);
-    ui.cards.forEach((c, i) => {
+    const next = room.role === 'guest' ? room.host?.next : engine.track(engine.nextId);
+    ui.tracks.forEach((c, i) => {
       const live = i === engine.live;
-      const t = engine.track(engine.decks[i].id) ?? (live ? null : next);
-      c.el.classList.toggle('live', live && phase !== 'idle');
-      c.title.textContent = c.title.title = t?.title ?? (live ? 'Nothing playing' : 'Next song');
-      c.sub.textContent = t ? facts(t.id) || t.artist : '\u00a0';
+      const { id } = engine.decks[i];
+      const t = engine.track(id) ?? (live ? null : next);
+      ui.decks[i].el.classList.toggle('ready', !live && phase === 'cued');
+      ui.decks[i].song(t?.id ?? null, !!id);
+      put(c.title, t?.title ?? (live ? 'Nothing playing' : 'Next song'));
+      c.title.title = c.title.textContent;
+      put(c.by, t?.artist || '\u00a0');
+      put(c.facts, (t && facts(t.id)) || '\u00a0');
     });
 
     if (!guest) {
-      const from = engine.info[engine.cur.id];
-      const scanned = engine.tracks.filter((t) => engine.info[t.id]).length;
-      ui.count.textContent = engine.tracks.length
-        ? `${engine.tracks.length} songs, ${scanned} scanned`
-        : 'Open a playlist, or drag songs in from anywhere on YouTube Music.';
-      const rows = engine.tracks.map((t) => {
-        const m = from && engine.info[t.id] && t.id !== engine.cur.id ? D.match(from, engine.info[t.id]) : null;
-        const state = t.id === engine.cur.id ? 'now' : t.id === engine.nextId ? 'next' : engine.played.has(t.id) ? 'done' : '';
-        const tag = state === 'now' ? 'Playing' : state === 'next' ? 'Next' : m ? `${Math.round(m.score * 100)}% match` : '';
-        return [t, state, facts(t.id), tag];
-      });
-      const sig = JSON.stringify(rows);
-      if (sig !== listSig) {
-        listSig = sig;
-        const top = ui.list.scrollTop;
-        ui.list.replaceChildren(...rows.map(([t, state, info, tag]) =>
-          h('button', { className: `song ${state}`, title: 'Play this next', onclick: () => clickSong(t.id) },
-            h('div', { className: 'grow' }, h('div', { className: 't cut' }, t.title), h('div', { className: 'dim cut' }, t.artist)),
-            h('div', { className: 'n dim' }, h('div', {}, info || '\u2013'), h('div', {}, tag)))));
-        ui.list.scrollTop = top;
-      }
+      const scanned = engine.tracks.reduce((n, t) => n + (engine.info[t.id] ? 1 : 0), 0);
+      ui.count.textContent = engine.tracks.length ? `${engine.tracks.length} songs, ${scanned} scanned` : 'No songs yet';
+      ui.empty.hidden = engine.tracks.length > 0;
+      renderRows();
     }
     showTimer();
     quick();
+    showWaves();
   }
 
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
@@ -601,48 +716,278 @@
   function showTimer() {
     const since = room.role ? room.startedAt : engine.phase === 'idle' ? null : engine.startedAt;
     ui.timer.hidden = since === null;
-    if (since === null) return;
+    if (since === null) return ui.clock.show('');
     const s = Math.max(0, Math.floor(((room.role ? room.now() : Date.now()) - since) / 1000));
     const two = (n) => String(n).padStart(2, '0');
     const hours = Math.floor(s / 3600);
-    ui.timer.textContent = `${hours ? `${hours}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}`;
+    put(ui.timer, `${hours ? `${hours}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}`);
+    ui.clock.show(ui.timer.textContent);
   }
   setInterval(showTimer, 500);
 
   // The parts that move all the time.
   function quick() {
-    const { phase, mixInfo } = engine;
+    const { mixInfo } = engine;
+    const now = shown();
+    const { phase } = now;
     const canFade = phase === 'cued' || phase === 'fading';
-    ui.fader.disabled = room.role === 'guest' || !canFade;
+    ui.fader.disabled = !canMix() || !canFade;
     if (root.activeElement !== ui.fader || phase !== 'cued') ui.fader.value = engine.fade;
-    ui.cards.forEach((c, i) => {
+    ui.tracks.forEach((c, i) => {
       const d = engine.decks[i];
       const len = d.video?.duration;
-      c.fill.style.width = d.ready && len ? `${Math.min(100, Math.max(0, (d.position() / len) * 100))}%` : '0';
+      const at = d.ready && len ? Math.max(0, d === engine.idle && engine.phase === 'cued' ? engine.cuePosition() : d.position()) : null;
+      const part = at === null ? null : Math.min(1, at / len);
+      // Lit while it can be heard, so both are during a mix.
+      const heard = phase !== 'idle' && (i === 0 ? engine.fade < 0.99 : engine.fade > 0.01);
+      for (const el of [c.el, ui.decks[i].el, ui.lamps[i]]) el.classList.toggle('live', heard);
+      c.fill.style.width = `${(part ?? 0) * 100}%`;
+      put(c.time, at === null ? '' : `${clock(at)} / ${clock(len)}`);
+      ui.decks[i].needle(part);
+      ui.decks[i].turn(d.ready && d.wantPlay && engine.playing ? d.rate : 0);
+      const wave = waveOf(d);
+      ui.decks[i].draw(wave && ((n) => wave.parts(n)), wave?.rev);
     });
     const ad = engine.decks.slice(0, 2).some((d) => d.id && d.inAd());
     for (const d of engine.decks) d.frame.style.visibility = d.id ? '' : 'hidden';
     ui.players.classList.toggle('away', !ui.wantPlayers && !ad);
-    ui.showPlayers.textContent = ui.wantPlayers ? 'Hide players' : 'Show players';
-    const left = phase === 'playing' ? engine.timeLeft() : Infinity;
+    ui.showPlayers.ariaPressed = !!ui.wantPlayers;
+    ui.showPlayers.ariaLabel = ui.showPlayers.title = ui.wantPlayers ? 'Hide players' : 'Show players';
+    // Rewinding the cued song. `engine` has to be cued too, as a manager's player may still be catching up.
+    const cued = phase === 'cued' && engine.phase === 'cued' && canMix();
+    ui.jumps.classList.toggle('off', !cued);
+    for (const b of ui.jumps.querySelectorAll('button')) b.disabled = !cued || !now.playing;
+    const beats = cued ? engine.cueBeats() : 0;
+    put(ui.place, !cued ? 'Beat' : beats < -0.05 ? `Starts in ${Math.ceil(-beats - 0.05)}` : `Beat ${Math.floor(beats + 0.05) + 1}`);
+    const left = phase === 'playing' ? engine.timeLeft(now) : Infinity;
     const texts = {
-      idle: room.role === 'guest' ? 'Waiting for the host to start the music.' : 'Press Start, or click a song.',
+      idle: !canMix() ? 'Waiting for the host to start the music.' : engine.tracks.length ? 'Press Start, or click a song.' : 'Open a playlist to begin.',
       loading: 'Loading…',
-      cueing: mixInfo?.matched ? 'Matching the beat…' : 'Starting the next song. Tempos are too far apart to match, so this will be a plain fade.',
-      cued: 'Ready. Drag the crossfader to mix.',
+      cueing: mixInfo?.matched ? 'Matching the beat…' : 'Tempos too far apart. This will be a plain fade.',
+      cued: mixInfo?.matched ? 'Ready. Drag the waves to adjust, or Mix now.' : "Ready. The tempos don't match.",
       fading: 'Mixing…',
-      playing: !engine.playing ? 'Paused.'
-        : room.role === 'guest' ? 'In sync with the host.'
-        : !engine.nextId ? 'Looking for the next song…'
+      playing: !now.playing ? 'Paused.'
+        : !canMix() ? 'In sync with the host.'
+        : !now.nextId ? 'Looking for the next song…'
         : !Number.isFinite(left) ? ''
-        : engine.auto ? `Next mix in ${clock(Math.max(0, left))}.`
-        : `${clock(Math.max(0, left))} until this song runs out. If you haven't mixed by then, it will mix by itself.`,
+        : now.auto ? `Next mix in ${clock(Math.max(0, left))}.`
+        : `${clock(Math.max(0, left))} left. Then it mixes by itself.`,
     };
-    ui.hint.textContent = ad ? 'An ad is playing in a player. The mix continues after it.' : texts[phase];
+    put(ui.hint, ad ? 'An ad is playing. The mix continues after it.' : texts[phase]);
+    ui.status.classList.toggle('on', phase !== 'idle' && now.playing);
   }
 
+  // ---- waveforms ----
+
+  const NOW = 0.35; // where the line for this moment is, from the left
+  const BASS = '#ffd23f';
+  const REST = '#8a8a94';
+  const seconds = () => (settings.zoom ? 4 : 8); // how much time fits across
+  const views = [{}, {}]; // for each deck: the place drawn last, and its beats
+  let pull = null; // while the next song is being dragged: { x, beats }
+  let stale = true;
+
+  function canvas(el) {
+    const scale = devicePixelRatio || 1;
+    const [w, height] = [el.clientWidth, el.clientHeight];
+    if (el.width !== Math.round(w * scale) || el.height !== Math.round(height * scale)) {
+      el.width = Math.round(w * scale);
+      el.height = Math.round(height * scale);
+    }
+    const g = el.getContext('2d');
+    g.setTransform(scale, 0, 0, scale, 0, 0);
+    g.clearRect(0, 0, w, height);
+    return { g, w, height };
+  }
+
+  const waveOf = (d) => engine.wave(d.id ?? (d === engine.idle ? engine.look?.next : null));
+
+  // A player reports its position a little unevenly, so follow it smoothly.
+  function placeOf(d, view) {
+    const want = engine.wavePosition(d);
+    const t = engine.ctx?.currentTime ?? 0;
+    const moving = d === engine.cur || ['cued', 'fading'].includes(engine.phase) || (engine.phase === 'cueing' && engine.mixInfo.begin);
+    const guess = view.id === d.id && moving ? view.at + (t - view.t) * d.rate : want;
+    const off = want - guess;
+    Object.assign(view, { id: d.id, t, at: Math.abs(off) > 0.08 ? want : guess + off * 0.06 });
+    return view.at;
+  }
+
+  // Both songs against the same clock. A grows up from the middle and B down, so beats that match meet there.
+  function drawWaves() {
+    const { g, w, height } = canvas(ui.wave);
+    const mid = height / 2;
+    const perSec = w / seconds();
+    if (engine.phase === 'idle') {
+      g.fillStyle = '#ffffff24';
+      for (let x = NOW * w - 0.5; x < w; x += perSec / 2) g.fillRect(x, mid - 5, 1.5, 10);
+      for (let x = NOW * w - 0.5; x > 0; x -= perSec / 2) g.fillRect(x, mid - 5, 1.5, 10);
+      g.fillStyle = '#ff5c5c80';
+      g.fillRect(NOW * w - 1, 0, 2, height);
+      return;
+    }
+    engine.decks.slice(0, 2).forEach((d, i) => {
+      const wave = waveOf(d);
+      const view = views[i];
+      let at = placeOf(d, view);
+      const id = d.id ?? engine.look?.next;
+      const { bpm, conf } = engine.info[id] ?? {};
+      if (pull && d === engine.idle) at += pull.beats * engine.mixInfo.beat;
+      const up = i === 0 ? -1 : 1;
+      if (wave) {
+        const x = (s) => NOW * w + ((s - at) / d.rate) * perSec;
+        const from = Math.max(0, at - NOW * seconds() * d.rate);
+        const to = Math.min(wave.dur, at + (1 - NOW) * seconds() * d.rate);
+        // Always the same points together, so the picture doesn't flicker as it moves.
+        const step = settings.zoom ? 2 : 4;
+        const wide = (step / 100 / d.rate) * perSec;
+        const tall = (mid - 12) / wave.peak;
+        for (const [part, colour] of [[wave.high, REST], [wave.low, BASS]]) {
+          g.fillStyle = colour;
+          for (let k = Math.floor((from * 100) / step) * step; k < to * 100; k += step) {
+            let v = 0;
+            for (let j = k; j < k + step; j++) v = Math.max(v, part[j] ?? 0);
+            const size = v * tall;
+            if (size > 0.3) g.fillRect(x(k / 100), up < 0 ? mid - 5 - size : mid + 5, wide - 0.4, size);
+          }
+        }
+        if (bpm && conf >= 0.3) {
+          const beat = 60 / bpm;
+          // The place of the beats hardly changes, so work it out again only now and then.
+          if (view.of !== id || !(Math.abs(view.near - at) < 2) || view.known === null) {
+            view.known = wave.beat(at + 1, beat);
+            Object.assign(view, { of: id, near: at });
+          }
+          if (view.known !== null) {
+            g.fillStyle = '#fff';
+            for (let b = view.known + Math.ceil((from - view.known) / beat) * beat; b < to; b += beat) g.fillRect(x(b) - 0.75, up < 0 ? mid - 5 : mid, 1.5, 5);
+          }
+        }
+      }
+    });
+    g.fillStyle = '#131315b0'; // what has already been heard
+    g.fillRect(0, 0, NOW * w, height);
+    // Fading out at both ends.
+    g.globalCompositeOperation = 'destination-out';
+    for (const [from, to] of [[0, 20], [w, w - 20]]) {
+      const fade = g.createLinearGradient(from, 0, to, 0);
+      fade.addColorStop(0, '#000');
+      fade.addColorStop(1, '#0000');
+      g.fillStyle = fade;
+      g.fillRect(Math.min(from, to), 0, 20, height);
+    }
+    g.globalCompositeOperation = 'source-over';
+    const font = 'Bahnschrift, Roboto, system-ui, sans-serif';
+    engine.decks.slice(0, 2).forEach((d, i) => {
+      g.fillStyle = '#c9c9d0';
+      g.font = `700 10px ${font}`;
+      g.fillText('AB'[i], 8, i === 0 ? 14 : height - 7);
+      if (waveOf(d)) return;
+      const text = d.id || (d === engine.idle && engine.look?.next) ? 'Reading the song\u2026' : 'Pick a song or press Cue to see it';
+      g.font = `400 12px ${font}`;
+      g.fillText(text, NOW * w + 10, i === 0 ? mid / 2 + 4 : mid * 1.5 + 4);
+    });
+    g.fillStyle = '#ff5c5c';
+    g.fillRect(NOW * w - 0.75, 0, 1.5, height);
+    g.beginPath();
+    for (const y of [0, height]) {
+      g.moveTo(NOW * w - 4, y);
+      g.lineTo(NOW * w + 4, y);
+      g.lineTo(NOW * w, Math.abs(y - 5));
+    }
+    g.fill();
+  }
+
+  // A whole song under its name, with the part already played darker.
+  function drawWhole(el, d) {
+    const { g, w, height } = canvas(el);
+    const wave = waveOf(d);
+    if (!wave) return;
+    const parts = wave.parts(Math.floor(w / 2));
+    const played = (engine.wavePosition(d) / wave.dur) * parts.length;
+    parts.forEach((v, i) => {
+      const size = Math.max(1, v * height);
+      g.fillStyle = i < played ? '#6b6b73' : '#d9d9de';
+      g.fillRect(i * 2, height - size, 1.4, size);
+    });
+  }
+
+  function showWaves() {
+    const on = !panel.hidden && canMix() && engine.phase !== 'idle';
+    const now = shown();
+    engine.look = on ? { next: engine.idle.id ?? (now.decided ? now.nextId : null) } : null;
+    ui.waves.hidden = ui.zoom.hidden = !canMix();
+    for (const c of ui.tracks) c.whole.hidden = !on;
+    stale = true;
+    if (!on) return;
+    ui.wave.classList.toggle('grab', canPull());
+    ui.tracks.forEach((c, i) => drawWhole(c.whole, engine.decks[i]));
+  }
+
+  // ---- the lights ----
+
+  // How loud each deck is in the mix right now, from 0 to 1. Rises at once and falls slowly, like the lights on a mixer.
+  const levels = [0, 0];
+  function readLevels() {
+    levels.forEach((was, i) => {
+      const d = engine.decks[i];
+      const gain = engine.playing && d.ready && d.wantPlay ? d.fader.gain.value * d.trim.gain.value : 0;
+      const peak = gain > 0.001 ? gain * d.recent(0.05, d.lag).reduce((a, x) => Math.max(a, Math.abs(x)), 0) : 0;
+      levels[i] = Math.max(peak > 0 ? Math.min(1, 1 + (20 * Math.log10(peak)) / 40) : 0, was - 0.05, 0);
+    });
+  }
+
+  // 1 on each beat of the song being heard, falling to 0 before the next one.
+  function beatNow() {
+    const { known, at } = views[engine.live];
+    const { bpm } = engine.info[engine.cur.id] ?? {};
+    if (!bpm || known === null || known === undefined) return 0;
+    const since = ((at - known) * bpm) / 60;
+    return 1 - (since - Math.floor(since));
+  }
+
+  let litAt = 0;
+  requestAnimationFrame(function frame(now) {
+    const busy = !panel.hidden && (engine.playing || stale || levels[0] || levels[1]);
+    // The wait leaves out every other picture on a very fast screen. Nothing looks different, and it is half the work.
+    setTimeout(() => requestAnimationFrame(frame), !busy ? 100 : ui.waves.hidden ? 28 : 9);
+    if (!busy) return;
+    stale = false;
+    if (!ui.waves.hidden) drawWaves();
+    if (now - litAt < 32) return;
+    litAt = now;
+    readLevels();
+    const { g, w, height } = canvas(ui.meters);
+    Look.drawMeters(g, w, height, levels);
+    ui.flash.style.opacity = canPull() && !Look.still.matches ? (beatNow() ** 3 * 0.6).toFixed(2) : 0;
+  });
+  window.addEventListener('resize', () => render());
+
+  // Dragging the next song moves it by whole beats, like the buttons do.
+  const canPull = () => canMix() && engine.phase === 'cued' && shown().phase === 'cued' && engine.playing;
+  ui.wave.addEventListener('pointerdown', (e) => {
+    if (e.button || !canPull()) return;
+    ui.wave.setPointerCapture(e.pointerId);
+    pull = { x: e.clientX, beats: 0 };
+  });
+  ui.wave.addEventListener('pointermove', (e) => {
+    if (!pull) return;
+    if (!canPull()) return void (pull = null);
+    const secs = ((pull.x - e.clientX) / ui.wave.clientWidth) * seconds();
+    pull.beats = Math.max(-32, Math.min(32, Math.round((secs * engine.mixInfo.rate) / engine.mixInfo.beat)));
+  });
+  ui.wave.addEventListener('pointerup', () => {
+    const beats = pull?.beats;
+    pull = null;
+    if (beats && canPull()) control({ do: 'jump', beats });
+  });
+  ui.wave.addEventListener('pointercancel', () => (pull = null));
+
   engine.addEventListener('change', render);
-  engine.addEventListener('tick', () => !panel.hidden && quick());
+  engine.addEventListener('tick', () => {
+    if (!panel.hidden) quick();
+    showWaves();
+  });
   engine.addEventListener('note', (e) => note(e.detail));
   engine.addEventListener('scanned', (e) => chrome.storage.local.set({ [`song:${e.detail}`]: engine.info[e.detail] }));
   room.addEventListener('change', render);
@@ -660,6 +1005,12 @@
     engine.style = settings.style ?? 'smooth';
     engine.setVolume(settings.volume ?? 1, settings.muted ?? false);
     ui.name.value = settings.name;
+    // After a refresh, the way back into the room is one click.
+    const last = settings.lastRoom;
+    if (last && Date.now() - last.at < 12 * 3600_000) {
+      ui.join.value = last.code;
+      note(`Press Join to go back to room ${last.code}${settings.rooms?.[last.code] ? ' as its host' : ''}.`);
+    }
     panel.hidden = false;
     render();
   });
@@ -667,7 +1018,7 @@
   chrome.runtime.sendMessage('update?').then((found) => {
     if (!found) return;
     ui.footer.className = 'update';
-    ui.footer.replaceChildren(`Version ${found.version} is out. `, h('a', { href: found.page, target: '_blank', rel: 'noopener' }, 'Get the update'),
+    ui.version.replaceChildren(`Version ${found.version} is out. `, h('a', { href: found.page, target: '_blank', rel: 'noopener' }, 'Get the update'),
       ` (you have ${chrome.runtime.getManifest().version})`);
   }, () => {});
 

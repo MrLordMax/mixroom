@@ -1,0 +1,12 @@
+{
+  "name": "mixroom-server",
+  "private": true,
+  "description": "Passes messages between the people in a MixRoom room. Runs on Cloudflare's free plan.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

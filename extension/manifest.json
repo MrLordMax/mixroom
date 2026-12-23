@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MixRoom for YouTube Music",
-  "version": "1.7.1",
+  "version": "1.11.0",
   "description": "Beat-matched mixes of any YouTube Music playlist, heard together in a shared room. Works best in Brave, with fewer ad interruptions.",
   "homepage_url": "https://mrlordmax.github.io/mixroom/",
   "minimum_chrome_version": "116",
@@ -18,7 +18,7 @@
     },
     {
       "matches": ["https://music.youtube.com/*"],
-      "js": ["peerjs.min.js", "dsp.js", "engine.js", "room.js", "ui.js"],
+      "js": ["peerjs.min.js", "dsp.js", "wave.js", "look.js", "engine.js", "cloud.js", "room.js", "ui.js"],
       "run_at": "document_idle"
     }
   ],

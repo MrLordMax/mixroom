@@ -74,3 +74,12 @@ test('match treats half time as compatible', () => {
   assert.ok(m.tempoOk && Math.abs(m.rate - 140 / 141) < 1e-9);
   assert.ok(!D.match({ bpm: 100, conf: 1 }, { bpm: 125, conf: 1 }).tempoOk);
 });
+
+test('working in steps gives the same answers', async () => {
+  const x = song({ bpm: 124 });
+  let pauses = 0;
+  const slowly = (steps) => D.inSteps(steps, async () => pauses++);
+  assert.deepEqual(await slowly(D.tempoSteps(await slowly(D.envelopeSteps(x)))), D.tempo(D.envelope(x)));
+  assert.deepEqual(await slowly(D.keySteps(x)), D.key(x));
+  assert.ok(pauses > 5);
+});

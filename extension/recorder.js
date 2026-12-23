@@ -13,7 +13,8 @@ registerProcessor(
       for (let c = 0; c < 3; c++) if (input[c]) this.data[c].set(input[c], this.fill);
       this.fill += 128;
       if (this.fill === this.size) {
-        this.port.postMessage(this.data, this.data.map((d) => d.buffer));
+        // The time is that of the last sample, on the same clock as everything that is scheduled.
+        this.port.postMessage([...this.data, (currentFrame + 128) / sampleRate], this.data.map((d) => d.buffer));
         this.data = null;
         this.fill = 0;
       }
