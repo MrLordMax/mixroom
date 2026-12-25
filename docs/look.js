@@ -12,12 +12,12 @@
     * { box-sizing: border-box; }
     [hidden] { display: none !important; }
     .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    /* The whole tab. ui.js puts the panel and the chat where they belong in it. */
+    /* The whole tab. ui.js puts the windows where they belong in it, and says when one has to be shorter: --tall, and --less than it would like. */
     .dock { position: fixed; z-index: 2147483000; inset: 0; pointer-events: none; }
     .dock, .players { font: 14px/1.4 var(--read); color: var(--text); color-scheme: dark; }
 
     /* ---- the case ---- */
-    .panel { position: absolute; width: 360px; height: calc(100% - var(--free)); display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
+    .panel { position: absolute; width: 360px; max-height: var(--tall, calc(100% - 16px)); display: flex; flex-direction: column; overflow: hidden; pointer-events: auto;
       user-select: none; border-radius: 16px;
       background: var(--metal), linear-gradient(#2d2d32, #222226 60px, #1b1b1e 46%, #161618);
       box-shadow: inset 0 1px 0 #ffffff30, inset 0 0 0 1px #ffffff0d, 0 0 0 1px #08080a, 0 2px 5px #0009, 0 18px 50px #000b;
@@ -27,7 +27,7 @@
     header:active { cursor: grabbing; }
     /* ridges to hold it by */
     header::before { content: ''; position: absolute; left: 50%; top: 4px; width: 34px; height: 5px; margin-left: -17px; background: repeating-linear-gradient(#ffffff38 0 1px, #000a 1px 2px, #0000 2px 4px); }
-    header, footer, .names, .write { flex-shrink: 0; }
+    header, footer, .names, .write, .count { flex-shrink: 0; }
     header b { flex: 1; min-width: 0; font: 600 17px/1 var(--print); text-shadow: 0 -1px 0 #000a; }
     .body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden auto; }
     .body > * { flex-shrink: 0; }
@@ -56,6 +56,9 @@
       box-shadow: inset 0 2px 4px #000a, inset 0 0 0 1px #0004, 0 0 0 1px #0c0c0e, 0 1px 0 1px #ffffff0d; }
     button > * { pointer-events: none; }
     button:disabled, input:disabled { cursor: default; }
+    /* one that says more, across the whole panel */
+    button.wide { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; text-align: left; line-height: 18px; }
+    button.wide .dim { flex-shrink: 0; font-weight: 400; }
     button:disabled { color: var(--off); }
     button.main { color: var(--ink); font-weight: 700; text-shadow: 0 1px 0 #fff5;
       background: radial-gradient(90% 100% at 50% 0, #fff6, #fff0 70%), linear-gradient(#ffe07a, var(--lit) 45%, #f0bb1c);
@@ -95,7 +98,7 @@
     .badge { display: inline-block; min-width: 16px; margin: -2px -4px -2px 6px; padding: 0 4px; font: 700 11px/16px var(--print); text-align: center; color: var(--ink); background: var(--lit); border-radius: 8px; box-shadow: 0 0 8px #ffd23f66; }
 
     /* ---- the turntables ---- */
-    .booth { position: relative; display: flex; justify-content: space-between; height: var(--show); margin: var(--gap) 18px 0; }
+    .booth { position: relative; display: flex; justify-content: space-between; height: var(--up, var(--show)); margin: var(--gap) 18px 0; }
     .deck { position: relative; width: var(--size); height: var(--size); }
     .deck > *, .disc > * { position: absolute; border-radius: 50%; }
     .rim { inset: 0; background: conic-gradient(from 30deg, #55555c, #c9c9cf, #6a6a71, #b1b1b8, #505057, #d4d4da, #64646b, #a5a5ac, #55555c);
@@ -124,7 +127,7 @@
     .led { display: block; height: 13px; fill: none; stroke-width: 2; }
     .led .ghost { stroke: #ffd23f17; }
     .led .on { stroke: var(--lit); filter: drop-shadow(0 0 2px #ffd23f99); }
-    .meters { display: block; width: 42px; height: calc(var(--show) - 38px); }
+    .meters { display: block; width: 42px; height: calc(var(--up, var(--show)) - 38px); }
 
     /* ---- the screen ---- */
     .screen { position: relative; z-index: 1; margin: 0 12px; border-radius: 12px; padding: 8px 10px 3px; overflow: hidden;
@@ -146,7 +149,7 @@
     .bar i { display: block; height: 100%; width: 0; background: var(--lit); }
     .dock:not(.listen) .bar { margin: 9px 0 4px; } /* as tall as the picture that takes its place, so nothing moves */
     .waves { margin: 6px -8px 0; border-top: 1px solid #ffffff12; }
-    .waves canvas { display: block; width: 100%; height: var(--wave); touch-action: none; }
+    .waves canvas { display: block; width: 100%; height: var(--high, var(--wave)); touch-action: none; }
     .waves canvas.grab { cursor: grab; }
     .waves canvas.grab:active { cursor: grabbing; }
     .status { position: relative; z-index: 1; display: flex; align-items: center; gap: 7px; min-height: 26px; margin: 0 -4px 0 0; padding-top: 2px; font: 400 12.5px/16px var(--print); color: var(--soft); }
@@ -157,7 +160,7 @@
     .zoom { display: flex; margin-left: -4px; }
 
     /* ---- the controls ---- */
-    .desk { padding: var(--gap) 14px 0; display: grid; gap: var(--gap); }
+    .desk { padding: var(--gap) 14px 4px; display: grid; gap: var(--gap); }
     .xfade { display: flex; align-items: center; gap: 8px; }
     .lamp { flex-shrink: 0; width: 18px; height: 18px; font: 700 11px/18px var(--print); text-align: center; border-radius: 4px; color: var(--dim); background: #131315; box-shadow: var(--well); transition: background-color .3s, color .3s; }
     .slot { flex: 1; height: 34px; --marks: repeating-linear-gradient(90deg, #ffffff2b 0 1px, #0000 1px calc((100% - 1px) / 10));
@@ -170,17 +173,17 @@
       background: linear-gradient(90deg, #0000 11px, var(--mark) 11px 13px, #0000 13px), repeating-linear-gradient(90deg, #0005 0 1px, #ffffff12 1px 2px, #0000 2px 4px), linear-gradient(#686870, #3f3f45 14%, #2c2c31 84%, #19191b);
       box-shadow: inset 0 1px 0 #ffffff70, inset 0 -1px 0 #0009, 0 0 0 1px #0a0a0c, 0 5px 8px #000b; --mark: var(--lit); }
     .slot input:disabled::-webkit-slider-thumb { --mark: #8a8a94; }
-    .round { width: 46px; height: 46px; padding: 0; border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 11px;
+    .round { width: var(--key); height: var(--key); padding: 0 0 2px; border-radius: 50%; display: grid; place-content: center; justify-items: center; gap: 2px; font-size: 11px;
       background: radial-gradient(circle at 50% 22%, #45454c, #2a2a2e 62%, #202023);
       box-shadow: inset 0 1px 0 #ffffff38, inset 0 0 0 2px #0f0f11, inset 0 0 0 3px var(--ring, #55555c), 0 0 0 1px #0c0c0e, 0 3px 5px #0009; }
     .round:active:not(:disabled) { background: radial-gradient(circle at 50% 70%, #333338, #232327); box-shadow: inset 0 0 0 2px #0f0f11, inset 0 0 0 3px var(--ring, #55555c), inset 0 4px 6px #000a, 0 0 0 1px #0c0c0e; }
-    .round.cue { font-size: 13px; }
+    .round.cue { padding: 0; font-size: 14px; }
     .round.cue.on:disabled { color: var(--lit); }
     .round.on { --ring: var(--text); }
     .round.cue.on, .round.go { --ring: var(--lit); }
     .round.wait { animation: wait .8s steps(2, jump-none) infinite; }
     @keyframes wait { from { --ring: var(--lit); } to { --ring: #55555c; } }
-    .mix { flex: 1; height: 46px; font-size: 17px; border-radius: 9px; overflow: hidden; }
+    .mix { flex: 1; height: var(--key, 54px); font-size: 17px; border-radius: 9px; overflow: hidden; }
     .mix i { position: absolute; inset: 0; opacity: 0; background: radial-gradient(70% 120% at 50% 40%, #fff, #fff6 45%, #fff0); }
     .mix span { position: relative; }
     /* a switch with two places. The cap slides to the one that is on. */
@@ -188,7 +191,7 @@
     .seg::before { content: ''; position: absolute; left: 2px; right: 2px; top: 2px; height: calc(50% - 2px); border-radius: 7px; background: linear-gradient(#fff, #d6d6da);
       box-shadow: inset 0 -2px 2px #0003, 0 2px 4px #000c; transition: transform .18s var(--ease); }
     .seg:has(:last-child[aria-pressed=true])::before { transform: translateY(100%); }
-    .seg button { height: 21px; padding: 0; background: none; box-shadow: none; color: var(--dim); }
+    .seg button { height: calc(var(--key) / 2 - 2px); padding: 0; background: none; box-shadow: none; color: var(--dim); }
     .seg button[aria-pressed=true] { color: var(--ink); font-weight: 700; }
     .seg button:hover { filter: none; }
     .seg button[aria-pressed=false]:hover { color: var(--text); }
@@ -211,13 +214,20 @@
     }
 
     /* ---- the songs ---- */
-    .count { height: var(--count); padding: 2px 14px 0; }
+    /* They have a window of their own, which is only as tall as it needs to be. */
+    .songs { padding-bottom: 8px; }
+    .songs header { margin-bottom: -6px; }
+    .count { height: 32px; padding: 0 14px; }
     .count button { height: 22px; font-size: 12px; }
-    .count button[aria-pressed=true] { color: var(--lit); background: linear-gradient(#1f1f22, #28282c); box-shadow: inset 0 2px 4px #000a, inset 0 0 0 1px #0004, 0 0 0 1px #0c0c0e, 0 1px 0 1px #ffffff0d; }
-    .many { margin-left: 6px; color: var(--dim); font-variant-numeric: tabular-nums; }
-    .list { flex: 1 1 var(--songs) !important; min-height: 92px; margin: 0 8px; overflow-y: auto; border-radius: 10px; background: #131315; box-shadow: var(--well); }
+    .count:has(b) { align-items: baseline; line-height: 32px; }
+    .count b { flex: 1; font: 600 13px/32px var(--print); }
+    .list { margin: 0 8px; overflow-y: auto; border-radius: 10px; background: #131315; box-shadow: var(--well); }
+    /* When there isn't room for everything, the requests that are still to come are in view, and so is a good part of the other songs. */
+    .songs .list { --room: calc(var(--tall, 600px) - 120px); flex: 0 1 auto; min-height: min(var(--rows, 0px), var(--room) * .36); }
+    .songs .wishes { min-height: min(var(--keep, 0px), var(--room) * .5); }
     .rows { position: relative; }
-    .empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 0 40px; text-align: center; line-height: 16px; }
+    .empty { display: grid; justify-items: center; gap: 6px; padding: 20px 40px; text-align: center; line-height: 16px; }
+    .tip { flex: 1; display: flex; align-items: center; gap: 10px; height: 30px; line-height: 15px; }
     .song { position: absolute; left: 0; width: 100%; height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 10px 0 6px; overflow: hidden; text-align: left; border-radius: 8px; font: 14px/1.35 var(--read); background: none; box-shadow: none; }
     .song:hover:not(:disabled), .song:active:not(:disabled) { filter: none; background: #ffffff12; box-shadow: none; }
     .song:focus-visible { outline-offset: -2px; }
@@ -254,7 +264,7 @@
     .hoveradd { position: fixed; z-index: 2147482999; }
 
     /* ---- chat ---- */
-    .chat { width: 300px; height: min(480px, calc(100% - var(--free))); }
+    .chat { width: 300px; height: min(480px, calc(100% - 16px)); }
     .names { padding: 0 14px 10px; }
     .people { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 3px; margin-bottom: 6px; max-height: 76px; overflow-y: auto; }
     .people span { max-width: 100%; padding: 0 9px; font: 500 12px/22px var(--print); border-radius: 6px; background: linear-gradient(#35353a, #2a2a2e); box-shadow: inset 0 1px 0 #ffffff24, 0 1px 2px #0008; }
@@ -288,22 +298,26 @@
     .write button { height: 34px; }
 
     /* ---- the YouTube players ---- */
-    .players { position: fixed; z-index: 2147482998; left: 16px; bottom: 88px; display: flex; gap: 8px; padding: 8px; border-radius: 16px; background: linear-gradient(#2d2d32, #1b1b1e); box-shadow: inset 0 1px 0 #ffffff30, 0 0 0 1px #08080a, 0 18px 50px #000b; }
+    /* on top, as they are only here for an ad or when someone asks for them */
+    .players { position: fixed; z-index: 2147483001; left: 16px; bottom: 88px; display: flex; gap: 8px; padding: 8px; border-radius: 16px; background: linear-gradient(#2d2d32, #1b1b1e); box-shadow: inset 0 1px 0 #ffffff30, 0 0 0 1px #08080a, 0 18px 50px #000b; }
     .players.right { left: auto; right: 16px; }
     .players.away { left: -3000px; right: auto; }
     .players iframe { width: 340px; height: 440px; border: 0; border-radius: 8px; background: #000; }
     .players iframe:last-child { display: none; }
 
     /* ---- sizes ---- */
-    .dock { --free: 160px; --head: 48px; --gap: 9px; --size: 98px; --show: 80px; --wave: 100px; --count: 32px; --songs: 146px; }
-    @media (max-height: 860px) { .dock { --free: 16px; --size: 94px; --show: 72px; --wave: 92px; } .dock:not(.listen) .by { display: none; } }
-    @media (max-height: 760px) { .dock { --head: 44px; --gap: 8px; --size: 84px; --show: 60px; --wave: 84px; --count: 28px; --songs: 92px; } }
-    @media (max-height: 640px) { .dock { --size: 72px; --show: 48px; --wave: 74px; } .dock:not(.listen) .meters { display: none; } }
+    /* The waveforms take what everything else in the panel leaves free. */
+    .dock { --head: 48px; --gap: 9px; --key: 54px; --size: 98px; --show: 80px; --wave: clamp(84px, calc(100vh - 660px), 140px); }
+    @media (max-height: 760px) { .dock { --wave: clamp(84px, calc(100vh - 596px), 140px); } }
+    @media (max-height: 680px) { .dock { --head: 44px; --gap: 8px; --size: 84px; --show: 60px; --wave: clamp(74px, calc(100vh - 550px), 100px); } .dock:not(.listen) .by { display: none; } }
+    @media (max-height: 620px) { .dock { --gap: 7px; --key: 48px; --size: 72px; --show: 48px; --wave: 68px; } .dock:not(.listen) .meters { display: none; } }
+    /* When the panel is moved down and has to be shorter, the waveforms give way first, and then the records. After that, it scrolls. */
+    .mixer { --high: max(60px, var(--wave) - var(--less, 0px)); --up: min(var(--show), max(60px, var(--show) + var(--wave) - 60px - var(--less, 0px))); }
 
     /* ---- for guests ---- */
     /* They only listen and chat, so theirs is as small as it can be: one record, half behind the screen. It changes with the song. */
-    .dock.listen { --head: 40px; --size: 76px; --count: 24px; }
-    .listen .panel { width: 320px; height: auto; max-height: calc(100% - 16px); }
+    .dock.listen { --head: 40px; --size: 76px; }
+    .listen .panel { width: 320px; }
     .listen header svg:first-child { width: 24px; height: 24px; }
     .listen header b { font-size: 15px; }
     .listen .volume input { width: 84px; }
@@ -327,13 +341,11 @@
     .listen .bar { grid-area: bar; margin: 5px 0 1px; }
     .listen .status { min-height: 24px; padding: 0; }
     .soon { display: flex; align-items: center; gap: 4px; padding: 9px 8px 8px 12px; }
-    .soon > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding: 0 8px 0 10px; text-align: left; line-height: 18px; }
     .soon > button:disabled { color: var(--dim); }
-    .soon .dim { flex-shrink: 0; font-weight: 400; }
     .soon .icon { margin-left: -3px; color: var(--dim); transition: transform .2s var(--ease); }
     .soon [aria-expanded=true] .icon { transform: rotate(180deg); }
-    .listen .count { padding-top: 0; margin-top: -4px; }
-    .listen .list { height: min(var(--rows), 202px); min-height: 0; margin-bottom: 8px; }
+    .listen .count { height: 24px; margin-top: -4px; }
+    .listen .list { height: min(var(--rows), 202px); margin-bottom: 8px; }
     .listen .chat { width: 320px; height: 264px; }
     /* The panel lists who is here, so the chat has room for the name field at the top and for more messages. */
     .listen .names { position: absolute; top: 7px; right: 40px; padding: 0; box-shadow: none; }
@@ -370,6 +382,7 @@
     open: ['M7 10l5 5 5-5'],
     players: ['M3.5 5h17v11.5h-17ZM8.5 20h7'],
     record: ['M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18M12 9.2a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6M6.6 12A5.4 5.4 0 0 1 12 6.6'],
+    songs: ['M4 6h10M4 11h10M4 16h5M18 16.6V5.5l3.2 1.3', 'M15.8 14.4a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4'],
     list: ['M4 6h13M4 11h13M4 16h6M17 14v6.5M13.7 17.2h6.6'],
     plus: ['M12 5.5v13M5.5 12h13'],
     // where a requested song has got to

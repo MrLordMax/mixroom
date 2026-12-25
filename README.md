@@ -21,12 +21,16 @@ MixRoom checks its download page for a newer version when YouTube Music opens, a
 
 ## Mix
 
-1. Open a playlist. Its songs appear in the MixRoom panel.
+1. Open a playlist. Its songs appear in the **Playlist** window, beside the MixRoom panel.
 2. Press **Start**, or click a song.
 3. Songs are scanned in the background for BPM, key, and where they really start and end.
 
 **Auto** picks the best match for the current song and mixes as it ends.
 **Manual** leaves it to you: click a song to choose it, press **Cue**, wait for "Ready", then drag the crossfader.
+You can also drag a song from the playlist onto the panel, which loads it on the free deck straight away.
+Changed your mind after pressing Cue? Choose another song in the same way, and MixRoom cues that one instead. Once you have started to fade
+over, or close to the end of the song, it comes after that mix.
+
 Once a song is cued, the row of small buttons lights up. The first one (**|◀**) starts it again on the next bar, and **−8** to **+8**
 move it by that many beats. It stays on the beat of the song that is playing.
 **Mix now** then does the crossfade for you, starting on the next bar.
@@ -43,14 +47,15 @@ parts. MixRoom reads these ahead of time by playing the song silently at 4x spee
 and a whole song takes about a quarter of its length.
 
 To add a song that isn't in the playlist, find it in search or on your home feed.
-Then drag it onto the panel, or hover over it and click **Play next**.
+Drag it onto the panel to play it next, or onto the playlist to add it there. Or hover over it and click **Play next**.
 YouTube links dragged from another tab work too. Press **Mix now** to bring it in straight away.
 
-Songs that have been played are dimmed in the list. **Clear played** takes them off and leaves the rest, along with the song that is
-playing and the next one. Once every song has been played, Auto starts choosing from the whole list again, unless you clear it.
+The **Playlist** button at the bottom of the panel closes the playlist's window and opens it again. Songs that have been played are
+dimmed in it. **Clear played** takes them off and leaves the rest, along with the song that is playing and the next one. Once every song
+has been played, Auto starts choosing from the whole list again, unless you clear it.
 
-**Move the panel** by dragging its top edge, to anywhere in the tab. The chat comes along, or you can drag it to a place of its own.
-Double-click the top edge to put it back. MixRoom remembers where you left it.
+**Move a window** by dragging its top edge, to anywhere in the tab. The playlist and the chat come along with the panel, until you drag
+them to a place of their own. Double-click the top edge to put a window back. MixRoom remembers where you left them.
 
 The volume at the top, and the speaker button beside it, only change what you hear, even if you are the host. The clock shows how
 long the room has been running, or how long you have been mixing on your own.
@@ -86,8 +91,12 @@ Both the host and the manager need version 1.8.0 or newer. Managers see the wave
 from 1.12.0.
 
 Everyone else has a small panel with the song that is playing and the next one. Press **Next** to open the list of songs to come.
-They can chat and request songs: drag any song onto the panel, or hover over it and click **Request**. The host or a manager answers
-each request with **Play next**, **Add to list** or **Decline**.
+They can chat and request songs: drag any song onto the panel, or hover over it and click **Request**.
+
+**Requests** are at the top of the playlist's window, apart from the other songs, each with the name of the person who asked. The host or a
+manager answers with **Play next**, **Add to list** or **Decline**, there or in the chat. The chat then shows everyone where each request
+has got to: in the list, up next, playing, or played, with a tick. While the playlist is closed, a yellow number on its button counts the
+requests that are waiting for an answer.
 
 The host's browser runs the room, and a small room server passes the messages on. Only timing, song details, names and chat are
 sent. Each person's browser plays the songs itself.

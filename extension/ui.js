@@ -24,7 +24,7 @@
   function face(button, name, label, word) {
     if (button.face === name + label) return;
     button.face = name + label;
-    button.replaceChildren(icon(name, word ? 17 : 18), ...(word ? [h('span', {}, label)] : []));
+    button.replaceChildren(icon(name, word ? 16 : 18), ...(word ? [h('span', {}, label)] : []));
     if (!word) button.ariaLabel = button.title = label;
   }
 
@@ -112,27 +112,24 @@
     [8, 16, 32].map((n) => h('option', { value: n }, `${n} beats`)));
   ui.style = h('select', { onchange: () => control({ do: 'style', style: ui.style.value }) },
     Object.entries(globalThis.MixEngine.STYLES).map(([v, t]) => h('option', { value: v }, t)));
+  // Opens the window with the playlist. Until there are songs, it says how to get some.
+  const HELP = 'Open a playlist, or drag songs here from anywhere on YouTube Music.';
+  ui.total = h('span', { className: 'grow dim cut' });
+  ui.waiting = h('span', { className: 'badge' });
+  ui.songsKey = h('button', { className: 'wide', onclick: () => openSongs(songs.hidden) }, icon('songs', 17), 'Playlist', ui.total, ui.waiting);
+  ui.tip = h('div', { className: 'tip dim' }, icon('list', 20), HELP);
   ui.desk = h('div', { className: 'desk' },
     h('div', { className: 'xfade' }, ui.lamps[0], h('div', { className: 'slot' }, ui.fader), ui.lamps[1]),
     h('div', { className: 'row' }, h('div', { className: 'seg' }, ui.auto, ui.manual), ui.play, ui.cue, ui.mix),
     ui.jumps,
-    h('div', { className: 'row' }, h('label', { className: 'pick' }, 'Length', ui.beats), h('label', { className: 'pick' }, 'Style', ui.style)));
+    h('div', { className: 'row' }, h('label', { className: 'pick' }, 'Length', ui.beats), h('label', { className: 'pick' }, 'Style', ui.style)),
+    h('div', { className: 'row' }, ui.songsKey, ui.tip));
 
   // For guests: what comes next, and a button for the songs after it.
   ui.next = h('span', { className: 'grow cut' });
   ui.more = h('span', { className: 'dim' });
-  ui.soonButton = h('button', { onclick: () => save({ soon: !settings.soon }) }, h('span', { className: 'dim' }, 'Next'), ui.next, ui.more, icon('open', 16));
+  ui.soonButton = h('button', { className: 'wide', onclick: () => save({ soon: !settings.soon }) }, h('span', { className: 'dim' }, 'Next'), ui.next, ui.more, icon('open', 16));
   ui.soon = h('div', { className: 'soon', hidden: true }, ui.soonButton);
-
-  ui.many = h('span', {});
-  ui.asked = h('button', { hidden: true, title: 'Shows only the songs that people asked for', onclick: () => showAsked(!onlyAsked) }, 'Requests', ui.many);
-  ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
-  ui.clear = h('button', { hidden: true, onclick: () => control({ do: 'clear' }) }, 'Clear played');
-  ui.count = h('div', { className: 'dim grow cut' });
-  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.asked, ui.usePage, ui.clear);
-  ui.rows = h('div', { className: 'rows' });
-  ui.empty = h('div', { className: 'empty dim' }, icon('list', 24), 'Open a playlist, or drag songs here from anywhere on YouTube Music.');
-  ui.list = h('div', { className: 'list', onscroll: () => renderRows() }, ui.rows, ui.empty);
 
   ui.version = h('span', {}, `Works best in Brave, with fewer ads. Version ${chrome.runtime.getManifest().version}`);
   ui.showPlayers = h('button', { className: 'plain', onclick: () => ((ui.wantPlayers = !ui.wantPlayers), quick()) }, icon('players', 16));
@@ -142,11 +139,28 @@
     h('div', { className: 'room' }, ui.roomOff, ui.roomOn),
     booth,
     h('div', { className: 'screen' }, h('div', { className: 'tracks' }, ui.tracks.map((c) => c.el)), ui.waves, ui.status),
-    ui.desk, ui.soon, ui.listHead, ui.list);
-  const panel = h('div', { className: 'panel', role: 'region', 'aria-label': 'MixRoom', hidden: true },
+    ui.desk, ui.soon);
+  const panel = h('div', { className: 'panel mixer', role: 'region', 'aria-label': 'MixRoom', hidden: true },
     h('header', {}, Look.logo(), h('b', {}, 'MixRoom'), ui.loud,
-      h('button', { className: 'plain', 'aria-label': 'Close panel', title: 'Close', onclick: () => (panel.hidden = true) }, icon('close'))),
+      h('button', { className: 'plain', 'aria-label': 'Close panel', title: 'Close', onclick: () => openPanel(false) }, icon('close'))),
     ui.body, ui.footer, ui.note);
+
+  // ---- the playlist ----
+
+  // It has a window of its own beside the panel. Songs that people asked for are at the top, apart from the others.
+  // For guests, the list is in the panel instead.
+  ui.toPlay = h('div', { className: 'dim' });
+  ui.asksHead = h('div', { className: 'count row' }, h('b', {}, 'Requests'), ui.toPlay);
+  ui.asks = h('div', { className: 'list wishes', onscroll: () => renderRows() }, h('div', { className: 'rows' }));
+  ui.usePage = h('button', { hidden: true, onclick: () => loadPage(true) }, 'Use this playlist');
+  ui.clear = h('button', { hidden: true, onclick: () => control({ do: 'clear' }) }, 'Clear played');
+  ui.count = h('div', { className: 'dim grow cut' });
+  ui.listHead = h('div', { className: 'count row' }, ui.count, ui.usePage, ui.clear);
+  ui.empty = h('div', { className: 'empty dim' }, icon('list', 24), HELP);
+  ui.list = h('div', { className: 'list', onscroll: () => renderRows() }, h('div', { className: 'rows' }), ui.empty);
+  const songs = h('div', { className: 'panel songs', role: 'region', 'aria-label': 'Playlist', hidden: true },
+    h('header', {}, h('b', {}, 'Playlist'), h('button', { className: 'plain', 'aria-label': 'Close playlist', title: 'Close', onclick: () => openSongs(false) }, icon('close'))),
+    ui.asksHead, ui.asks, ui.listHead, ui.list);
 
   // ---- chat, dropping songs in, and the players ----
 
@@ -192,10 +206,13 @@
   ui.dropNext = h('div', {}, 'Play next');
   ui.dropAdd = zone('list', 'Add to list', 'Auto will play it when it matches', false);
   ui.dropHelp = h('span', {});
-  ui.drop = h('div', { className: 'drop', hidden: true }, zone('record', ui.dropNext, ui.dropHelp, true), ui.dropAdd);
+  // One lies over the panel and one over the playlist.
+  ui.drop = h('div', { className: 'drop', hidden: true }, zone('record', ui.dropNext, ui.dropHelp, true));
+  ui.dropList = h('div', { className: 'drop', hidden: true });
   panel.append(ui.drop);
+  songs.append(ui.dropList);
   ui.hoverAdd = h('button', { className: 'main hoveradd', hidden: true, onclick: () => hovered && addSong(trackFromRow(hovered), true) }, 'Play next');
-  const dock = h('div', { className: 'dock', style: `--metal: ${Look.metal()}` }, panel, chat);
+  const dock = h('div', { className: 'dock', style: `--metal: ${Look.metal()}` }, panel, songs, chat);
   root.append(h('style', { textContent: Look.CSS }), dock, ui.players, ui.hoverAdd);
   document.body.append(host);
 
@@ -205,7 +222,7 @@
   function showChat(open) {
     if (chat.hidden === !open) return;
     chat.hidden = !open;
-    front = chat;
+    raise(chat);
     requestAnimationFrame(place); // by then the panel is as tall as it will be
   }
   function openChat(open) {
@@ -214,6 +231,22 @@
     renderChat();
     save({ chat: open }); // someone who closes it wants it closed in the next room too
     if (open) ui.log.scrollTop = ui.log.scrollHeight;
+  }
+
+  function openPanel(open) {
+    panel.hidden = !open;
+    render(); // the playlist comes and goes with it
+  }
+  function openSongs(open) {
+    if (open) raise(songs);
+    save({ list: open }); // for the next time as well
+  }
+  // Only for those who control the music, and only when there is something in it.
+  function showSongs(open) {
+    const changed = songs.hidden === open;
+    songs.hidden = !open;
+    renderRows();
+    if (changed) place();
   }
 
   function sendMessage() {
@@ -273,33 +306,30 @@
   }
 
   // For whoever controls the music: what still needs an answer comes first, then the songs to come, as they were asked for. Those
-  // that have been played are last, and go when the played songs are cleared.
+  // that have been played come after them, the last one first, and go when the played songs are cleared.
   const ORDER = ['waiting', 'now', 'next', 'listed', 'played'];
   function requests() {
-    const rank = (m) => ORDER.indexOf(stepOf(m));
+    const played = [...engine.done];
     const cleared = ({ id }) => !engine.done.has(id) || !engine.track(id);
-    return room.messages.filter((m) => m.song && asked.get(m.song.id) === m && rank(m) >= 0 && !(stepOf(m) === 'played' && cleared(m.song)))
-      .sort((a, b) => rank(a) - rank(b));
+    return room.messages.filter((m) => m.song && asked.get(m.song.id) === m).map((m) => {
+      const step = stepOf(m);
+      return { m, step, rank: ORDER.indexOf(step), at: step === 'played' ? -played.indexOf(m.song.id) : 0 };
+    }).filter(({ m, step, rank }) => rank >= 0 && !(step === 'played' && cleared(m.song)))
+      .sort((a, b) => a.rank - b.rank || a.at - b.at);
+  }
+  // Every song is in one place: with the requests if someone asked for it, or else on the list.
+  function sorted() {
+    const wishes = requests();
+    const theirs = new Set(wishes.map(({ m }) => m.song.id));
+    return [wishes, theirs.size ? engine.tracks.filter((t) => !theirs.has(t.id)) : engine.tracks];
   }
 
   const forWhom = (m) => (m.from === room.me ? 'Your request' : `For ${m.name}`);
-  // Among all the songs, those that people are waiting for are marked, until they have been played.
+  // In the list that guests have, the songs that people are waiting for are marked, until they have been played.
   const wish = (id) => {
     const m = asked.get(id);
     return m && !['declined', 'played'].includes(stepOf(m)) ? forWhom(m) : '';
   };
-
-  // The list shows either all songs or only the requested ones.
-  let onlyAsked = false;
-  let otherTop = 0; // how far down the other one of these was scrolled
-  function showAsked(on) {
-    onlyAsked = on;
-    const { scrollTop } = ui.list;
-    ui.rows.style.height = `${(on ? requests() : engine.tracks).length * ROW}px`; // so that it can be scrolled there
-    ui.list.scrollTop = otherTop;
-    otherTop = scrollTop;
-    render();
-  }
 
   room.addEventListener('chat', ({ detail: m }) => {
     const mine = m?.from === room.me;
@@ -496,7 +526,7 @@
   function startDrag(track) {
     dragged = track;
     ui.hoverAdd.hidden = true;
-    panel.hidden = false;
+    if (panel.hidden) openPanel(true);
     showDrop();
   }
   function showDrop() {
@@ -509,20 +539,20 @@
       : ['Play after this mix', 'The next song is already on its way'];
     ui.dropNext.textContent = what;
     ui.dropHelp.textContent = help;
+    // Adding it to the list is done on the playlist, when that is open. A song dragged from there is on the list already.
     ui.dropAdd.hidden = guest || !!held;
-    // A song from the list is dropped anywhere above the list.
-    const box = panel.getBoundingClientRect();
-    ui.drop.style.bottom = held ? `${Math.min(box.bottom - ui.listHead.getBoundingClientRect().top, box.height - 200)}px` : '';
+    (songs.hidden ? ui.drop : ui.dropList).append(ui.dropAdd);
     ui.drop.hidden = false;
+    ui.dropList.hidden = songs.hidden || !!held;
   }
   function endDrag() {
     dragged = null;
-    ui.drop.hidden = true;
-    for (const z of ui.drop.children) z.classList.remove('over');
+    ui.drop.hidden = ui.dropList.hidden = true;
+    for (const z of root.querySelectorAll('.zone')) z.classList.remove('over');
     if (!held) return;
     held.classList.remove('held');
     held = null;
-    rowsSig = ''; // it may have changed meanwhile
+    drawn.clear(); // it may have changed meanwhile
     renderRows();
   }
 
@@ -548,12 +578,12 @@
     if (!track) return;
     hovered.draggable = true;
     ui.hoverAdd.textContent = !canMix() ? 'Request' : shown().phase === 'idle' ? 'Play in MixRoom' : 'Play next';
-    // At the right end of the song, or as far to the right as the panel and the chat leave free.
+    // At the right end of the song, or as far to the right as the windows leave free.
     const row = hovered.getBoundingClientRect();
     const { offsetWidth: w, offsetHeight: height } = ui.hoverAdd;
     const top = row.top + (Math.min(row.height, 64) - height) / 2;
     let left = row.right - 12 - w;
-    const boxes = [panel, chat].map((x) => x.getBoundingClientRect()).filter((b) => b.width && b.top < top + height && b.bottom > top);
+    const boxes = [panel, songs, chat].map((x) => x.getBoundingClientRect()).filter((b) => b.width && b.top < top + height && b.bottom > top);
     for (const b of boxes.sort((a, z) => z.left - a.left)) if (b.left < left + w && b.right > left) left = b.left - 12 - w;
     ui.hoverAdd.style.left = `${Math.max(row.left, left)}px`;
     ui.hoverAdd.style.top = `${top}px`;
@@ -569,7 +599,7 @@
   }, true);
   document.addEventListener('dragend', endDrag, true);
   document.addEventListener('dragleave', (e) => !e.relatedTarget && !dragged && endDrag());
-  panel.addEventListener('dragenter', (e) => e.dataTransfer.types.includes('text/uri-list') && showDrop());
+  for (const el of [panel, songs]) el.addEventListener('dragenter', (e) => e.dataTransfer.types.includes('text/uri-list') && showDrop());
 
   // Clicking a song on the page would play it over the mix.
   document.addEventListener('play', (e) => {
@@ -663,8 +693,7 @@
     const own = engine.tracks.filter((t) => t.added);
     const listed = engine.tracks.length - own.length;
     if (more ? tracks.length <= listed + own.filter((t) => tracks.some((x) => x.id === t.id)).length : !force && listed) return;
-    useList(tracks);
-    source = list;
+    useList(tracks, list);
   }
 
   // Takes the songs that have been played off the list.
@@ -677,14 +706,14 @@
   // The button for using the playlist on the page. Not needed while its songs are on the list, apart from the ones on the decks.
   function offerPage() {
     if (!canMix()) return;
-    const list = !onlyAsked && pageList();
+    const list = pageList();
     const used = () => list === source && engine.tracks.some((t) => !t.added && t.id !== engine.cur.id && t.id !== engine.idle.id);
     ui.usePage.hidden = !list || (!room.manager && (engine.follower || used()));
   }
 
   // Swaps the playlist, keeping songs added by hand, requests that were accepted, and the ones already on the decks.
-  function useList(tracks) {
-    source = null; // a manager's playlist isn't the one on this page
+  function useList(tracks, from = null) {
+    source = from; // null for one from a manager: it isn't the one on this page
     for (const t of tracks) cleared.delete(t.id);
     const listed = new Set(tracks.map((t) => t.id));
     const onDeck = (t) => !listed.has(t.id) && (t.id === engine.cur.id || t.id === engine.idle.id);
@@ -696,7 +725,7 @@
     loadPage(false);
     const { hidden } = ui.usePage;
     offerPage();
-    if (ui.usePage.hidden !== hidden) render(); // the buttons share their space with the number of songs
+    if (ui.usePage.hidden !== hidden) render(); // it may be all there is in the playlist's window
   }, 1500);
 
   // ---- drawing ----
@@ -742,42 +771,55 @@
 
   // Only the songs in view are drawn, so a playlist of thousands is as quick as a short one.
   const ROW = 46;
-  let rowsSig = '';
-  function renderRows() {
-    const guest = !canMix();
-    const { cur, info, done } = engine;
-    const list = guest ? upcoming() : onlyAsked ? requests() : engine.tracks;
-    const from = info[cur.id];
-    const nextId = nextUp();
-    const { queued } = shown();
-    const first = Math.max(0, Math.floor(ui.list.scrollTop / ROW) - 6);
-    const last = Math.ceil((ui.list.scrollTop + ui.list.clientHeight) / ROW) + 6;
-    const rows = list.slice(first, last).map((x, i) => {
-      const { id, title, artist } = x.song ?? x;
-      const row = { key: x.id, top: (first + i) * ROW, id, title, by: [x.song ? forWhom(x) : wish(id), artist].filter(Boolean).join(' \u00b7 '), guest };
-      if (guest) return { ...row, state: id === nextId ? 'next' : '', tag: id === nextId ? 'Next' : '' };
-      const step = x.song && stepOf(x);
-      const m = from && info[id] && id !== cur.id ? D.match(from, info[id]) : null;
-      const state = step ? { now: 'now', next: 'next', played: 'done' }[step] ?? '' : id === cur.id ? 'now' : id === nextId ? 'next' : done.has(id) ? 'done' : '';
-      const tag = { now: 'Playing', next: 'Next', done: 'Played' }[state] ?? (id === queued ? 'After this mix' : m ? `${Math.round(m.score * 100)}% match` : '');
-      return { ...row, state, about: facts(id), tag, step, song: x.song };
-    });
-    const sig = JSON.stringify([list.length, rows]);
-    if (sig === rowsSig) return;
-    rowsSig = sig;
-    ui.list.style.setProperty('--rows', `${list.length * ROW}px`);
-    ui.rows.style.height = `${list.length * ROW}px`;
+  const drawn = new Map(); // what each list shows
+  function drawRows(list, items, describe) {
+    const box = list.firstChild;
+    const tall = `${items.length * ROW}px`;
+    if (box.style.height !== tall) {
+      box.style.height = tall;
+      list.style.setProperty('--rows', tall);
+    }
+    const first = Math.max(0, Math.floor(list.scrollTop / ROW) - 6);
+    const last = Math.ceil((list.scrollTop + list.clientHeight) / ROW) + 6;
+    const rows = items.slice(first, last).map((x, i) => ({ top: (first + i) * ROW, ...describe(x) }));
+    const sig = JSON.stringify(rows);
+    if (sig === drawn.get(list)) return;
+    drawn.set(list, sig);
     // A row that hasn't changed stays as it is, so that a click or a drag which has begun on it isn't lost.
-    const old = new Map([...ui.rows.children].map((el) => [el.key, el]));
-    const drawn = rows.map((row) => {
+    const old = new Map([...box.children].map((el) => [el.key, el]));
+    const now = rows.map((row) => {
       const was = old.get(row.key);
       const same = JSON.stringify(row);
       if (was && (was === held || was.same === same)) return was;
       return Object.assign(songRow(row), { key: row.key, same });
     });
-    if (held && !drawn.includes(held)) drawn.push(held);
-    for (const el of old.values()) if (!drawn.includes(el)) el.remove();
-    drawn.forEach((el, i) => ui.rows.children[i] !== el && ui.rows.insertBefore(el, ui.rows.children[i] ?? null));
+    if (held?.parentNode === box && !now.includes(held)) now.push(held);
+    for (const el of old.values()) if (!now.includes(el)) el.remove();
+    now.forEach((el, i) => box.children[i] !== el && box.insertBefore(el, box.children[i] ?? null));
+  }
+
+  function renderRows() {
+    const { cur, info, done } = engine;
+    const nextId = nextUp();
+    const line = (...parts) => parts.filter(Boolean).join(' \u00b7 ');
+    if (!canMix()) {
+      return drawRows(ui.list, upcoming(), ({ id, title, artist }) => {
+        const state = id === nextId ? 'next' : '';
+        return { key: id, id, title, by: line(wish(id), artist), guest: true, state, tag: state && 'Next' };
+      });
+    }
+    if (songs.hidden) return;
+    const from = info[cur.id];
+    const { queued } = shown();
+    const about = ({ id, title, artist }, state) => {
+      const m = from && info[id] && id !== cur.id ? D.match(from, info[id]) : null;
+      const tag = { now: 'Playing', next: 'Next', done: 'Played' }[state] ?? (id === queued ? 'After this mix' : m ? `${Math.round(m.score * 100)}% match` : '');
+      return { key: id, id, title, by: artist, state, about: facts(id), tag };
+    };
+    const [wishes, rest] = sorted();
+    drawRows(ui.asks, wishes, ({ m, step }) =>
+      ({ ...about(m.song, { now: 'now', next: 'next', played: 'done' }[step] ?? ''), key: m.id, by: line(forWhom(m), m.song.artist), step, song: m.song }));
+    drawRows(ui.list, rest, (t) => about(t, t.id === cur.id ? 'now' : t.id === nextId ? 'next' : done.has(t.id) ? 'done' : ''));
   }
 
   // A song in the list, or a request for one: that has a `step` and a `song`, and its message as `key`.
@@ -844,10 +886,14 @@
     if (guest !== wasGuest) {
       wasGuest = guest;
       dock.classList.toggle('listen', guest);
-      onlyAsked = false;
-      // In the small panel for guests, two things have another place.
-      if (guest) ui.who.append(ui.session);
-      else ui.middle.prepend(ui.session);
+      // In the small panel for guests, some things have another place.
+      if (guest) {
+        ui.who.append(ui.session);
+        ui.soon.after(ui.listHead, ui.list);
+      } else {
+        ui.middle.prepend(ui.session);
+        ui.asks.after(ui.listHead, ui.list);
+      }
       (guest ? ui.soon : ui.footer).append(ui.showPlayers);
     }
     const now = shown();
@@ -907,32 +953,42 @@
       ui.soonButton.setAttribute('aria-expanded', open);
       ui.soonButton.lastChild.toggleAttribute('hidden', !more);
       ui.listHead.hidden = ui.list.hidden = !open;
-      ui.asked.hidden = ui.usePage.hidden = ui.clear.hidden = ui.empty.hidden = true;
+      songs.hidden = ui.usePage.hidden = ui.clear.hidden = ui.empty.hidden = true;
       put(ui.count, room.host?.auto === false ? 'In any order. The host chooses the next one.' : 'In any order. The best match plays next.');
       if (open) renderRows();
     } else {
       ui.listHead.hidden = ui.list.hidden = false;
-      const { length } = engine.tracks;
-      const scanned = engine.tracks.reduce((n, t) => n + (engine.info[t.id] ? 1 : 0), 0);
-      const wishes = requests();
-      const open = wishes.filter((m) => !['now', 'played'].includes(stepOf(m))).length;
-      if (onlyAsked && !wishes.length) return showAsked(false);
-      ui.asked.hidden = !wishes.length;
-      ui.asked.ariaPressed = onlyAsked;
-      ui.many.hidden = !open;
-      ui.many.className = wishes.some((m) => stepOf(m) === 'waiting') ? 'badge' : 'many'; // lit while someone is waiting for an answer
-      put(ui.many, String(open));
-      ui.empty.hidden = length > 0 || onlyAsked;
       offerPage();
-      put(ui.count, wishes.length && !ui.usePage.hidden ? '' // no room for it beside three buttons
-        : onlyAsked ? (open ? `${open} still to play` : 'All played')
-        : !length ? 'No songs yet' : scanned < length ? `${scanned} of ${length} scanned` : length === 1 ? '1 song' : `${length} songs`);
+      const [wishes, rest] = sorted();
+      const count = (...steps) => wishes.filter(({ step }) => steps.includes(step)).length;
+      const [waiting, left, played] = [count('waiting'), count('waiting', 'next', 'listed'), count('played')];
+      ui.asksHead.hidden = ui.asks.hidden = !wishes.length;
+      put(ui.toPlay, left ? `${left} still to play` : played === wishes.length ? 'All played' : '');
+      // Those that haven't been played, and the last one that has.
+      ui.asks.style.setProperty('--keep', `${Math.min(wishes.length, wishes.length - played + 1.5) * ROW}px`);
+      const { length } = rest;
+      const scanned = rest.reduce((n, t) => n + (engine.info[t.id] ? 1 : 0), 0);
+      const many = (n) => (n === 1 ? '1 song' : `${n} songs`);
+      put(ui.count, !length ? (wishes.length ? 'No other songs' : 'No songs yet') : scanned < length ? `${scanned} of ${length} scanned` : many(length));
+      ui.empty.hidden = length > 0;
       // Hosts before 1.12.0 don't say how many can be cleared, because they can't do it.
       const over = room.manager ? room.host?.clear : engine.over.length;
-      ui.clear.hidden = !length || over === undefined;
+      ui.clear.hidden = !engine.tracks.length || over === undefined;
       ui.clear.disabled = !over;
       ui.clear.title = !over ? 'Takes songs off the list once they have been played' : over === 1 ? 'Takes 1 played song off the list' : `Takes ${over} played songs off the list`;
-      renderRows();
+      const any = engine.tracks.length > 0 || wishes.length > 0 || !ui.usePage.hidden;
+      showSongs(any && !panel.hidden && settings.list !== false);
+      ui.songsKey.hidden = !any;
+      ui.tip.hidden = any;
+      // With the window closed, using the playlist on the page is offered beside its key. It only moves when it has to: a click that
+      // has begun on it would be lost.
+      const home = songs.hidden ? ui.songsKey : ui.count;
+      if (ui.usePage.previousSibling !== home) home.after(ui.usePage);
+      put(ui.total, many(engine.tracks.length));
+      ui.songsKey.title = songs.hidden ? 'Show the playlist and the requests' : 'Hide the playlist';
+      ui.songsKey.setAttribute('aria-expanded', !songs.hidden);
+      put(ui.waiting, String(waiting));
+      ui.waiting.hidden = !waiting || !songs.hidden; // in the window, they can be seen
     }
     showTimer();
     quick();
@@ -1191,42 +1247,40 @@
 
   // ---- where the windows are ----
 
-  // The panel and the chat float over the page, and are moved by their headers. A place is kept as distances from the nearest
-  // edges of the tab, so it still makes sense when the tab changes size. Until the chat is moved itself, it stays with the panel.
+  // The windows float over the page, and are moved by their headers. A place is kept as distances from the nearest edges of the tab,
+  // so it still makes sense when the tab changes size. Until they are moved themselves, the playlist and the chat stay with the panel.
   const EDGE = 8;
   const GAP = 10;
   const TALK = 264; // how tall the chat is for guests, if there is room
-  const LEAST = 280; // the panel with the controls is at least this tall
-  const usual = () => ({ right: 16, top: dock.clientHeight > 860 ? 72 : EDGE });
-  let side = 'left'; // of the panel, where the host's chat is
-  let front = chat; // the one used last lies on top of the other
+  const LEAST = 280; // the panel with the controls is at least this tall, and so is a long playlist
+  const usual = () => ({ right: 16, top: dock.clientHeight > 760 ? 72 : EDGE });
+  const stack = [songs, panel, chat]; // the one used last lies on top of the others
+  const raise = (el) => stack.push(...stack.splice(stack.indexOf(el), 1));
+  const beside = new Map(); // for those that stay with the panel: which window they were next to last, and on which side
 
-  // How large each is when there is room for all of it.
+  // How large each is when there is room for all of it, or when it may only be so tall.
   const sizes = new Map();
-  function measure(el) {
-    el.style.height = el.style.maxHeight = '';
+  function measure(el, tall) {
+    el.style.height = '';
+    el.style.removeProperty('--less');
+    if (tall) el.style.setProperty('--tall', `${tall}px`);
+    else el.style.removeProperty('--tall');
     sizes.set(el, [el.offsetWidth, el.offsetHeight]);
   }
 
   // The left and top for one of them, inside the tab. The panel with the controls is nearly as tall as the tab, so it may be moved
-  // lower than it fits: it gets shorter, and then slides out below until only its header is left.
+  // lower than it fits: it gets shorter, and then slides out below until only its header is left. A long playlist does the same.
   function fit(el, { left, right, top, bottom }) {
     const { clientWidth: W, clientHeight: H } = dock;
     const [w, height] = sizes.get(el);
     const within = (v, max) => Math.max(EDGE, Math.min(v, max));
-    const low = el === panel && (canMix() || height > H - 2 * EDGE) ? H - 60 : H - height - EDGE;
-    return [within(left ?? W - w - right, W - w - EDGE), within(top ?? H - height - bottom, low)];
-  }
-
-  function move(el, x, y) {
-    const s = devicePixelRatio || 1; // on whole dots of the screen, so that text stays sharp
-    el.style.left = `${Math.round(x * s) / s}px`;
-    el.style.top = `${Math.round(y * s) / s}px`;
+    const slides = (el === songs && height > LEAST) || (el === panel && (canMix() || height > H - 2 * EDGE));
+    return [within(left ?? W - w - right, W - w - EDGE), within(top ?? H - height - bottom, slides ? H - 60 : H - height - EDGE)];
   }
 
   function place() {
     const atEnd = chatAtEnd();
-    const scrolled = [ui.body, ui.list, ui.log].map((el) => [el, el.scrollTop]); // measuring the windows would lose this
+    const scrolled = [ui.body, ui.asks, ui.list, ui.log].map((el) => [el, el.scrollTop]); // measuring the windows would lose this
     arrange();
     for (const [el, top] of scrolled) el.scrollTop = top;
     if (atEnd) ui.log.scrollTop = ui.log.scrollHeight;
@@ -1234,20 +1288,51 @@
 
   function arrange() {
     const { clientWidth: W, clientHeight: H } = dock;
+    const taken = []; // where the windows are that have their place
+    const lay = (el, [x, y]) => {
+      const [w, height] = sizes.get(el);
+      const tall = el === chat ? height : Math.min(height, Math.max(LEAST, H - EDGE - y));
+      if (tall < height) {
+        el.style.setProperty('--tall', `${tall}px`);
+        el.style.setProperty('--less', `${height - tall}px`);
+      }
+      const s = devicePixelRatio || 1; // on whole dots of the screen, so that text stays sharp
+      el.style.left = `${Math.round(x * s) / s}px`;
+      el.style.top = `${Math.round(y * s) / s}px`;
+      if (w) taken.push({ el, x, y, w, tall });
+      return tall;
+    };
+    // Next to one of the others, where it covers them least. It changes sides only when it has to.
+    const join = (el, top) => {
+      const [w, tall] = sizes.get(el);
+      const was = beside.get(el);
+      const ways = taken.flatMap((b) => [['left', b.x - GAP - w], ['right', b.x + b.w + GAP]].map(([side, left]) => {
+        const at = fit(el, { left, top });
+        const over = taken.reduce((sum, o) => sum + Math.max(0, Math.min(at[0] + w, o.x + o.w) - Math.max(at[0], o.x))
+          * Math.max(0, Math.min(at[1] + tall, o.y + o.tall) - Math.max(at[1], o.y)), 0);
+        return { by: b.el, side, at, over, same: b.el === was?.by && side === was.side };
+      }));
+      const [best] = ways.sort((a, b) => a.over - b.over || b.same - a.same);
+      beside.set(el, best);
+      lay(el, best.at);
+    };
+
+    stack.forEach((el, i) => (el.style.zIndex = i));
     measure(panel);
-    measure(chat);
     const [w, height] = sizes.get(panel);
     const spot = settings.spot ?? usual();
     const [x, y] = fit(panel, spot);
-    const room = Math.max(LEAST, H - EDGE - y);
-    if (height > room) panel.style.maxHeight = `${room}px`;
-    move(panel, x, y);
+    const tall = lay(panel, [x, y]);
+    const end = y + tall;
     ui.players.classList.toggle('right', w > 0 && x + w / 2 < W / 2); // they go where there is more room
-    chat.style.zIndex = front === chat ? 1 : -1;
-    if (chat.hidden) return;
-    const [cw, tall] = sizes.get(chat);
-    if (settings.chatSpot || !w) return move(chat, ...fit(chat, settings.chatSpot ?? spot));
-    const end = y + Math.min(height, room); // of the panel
+    if (!songs.hidden) measure(songs, height); // it is never taller than the panel
+    if (!chat.hidden) measure(chat);
+    // Those that were moved come first, and the others go around them.
+    const alone = settings.chatSpot ?? (w ? null : spot); // without the panel, the chat takes its place
+    if (!songs.hidden && settings.listSpot) lay(songs, fit(songs, settings.listSpot));
+    if (!chat.hidden && alone) lay(chat, fit(chat, alone));
+    if (!songs.hidden && !settings.listSpot) join(songs, y);
+    if (chat.hidden || alone) return;
     if (!canMix()) {
       // Below the panel or above it, and a little shorter if it has to be.
       const below = H - EDGE - GAP - end;
@@ -1255,14 +1340,11 @@
       const left = Math.min(TALK, below >= TALK || below >= above ? below : above);
       if (left >= 170) {
         chat.style.height = `${left}px`;
-        chat.style.zIndex = left <= below ? 1 : -1; // the shadow of the upper one mustn't darken the lower one
-        return move(chat, x, left <= below ? end + GAP : y - GAP - left);
+        chat.style.zIndex = left <= below ? stack.length : -1; // the shadow of the upper one mustn't darken the lower one
+        return void lay(chat, [x, left <= below ? end + GAP : y - GAP - left]);
       }
     }
-    // Beside it. It changes sides only when it has to.
-    const fits = { left: x - GAP - cw >= EDGE, right: x + w + GAP + cw <= W - EDGE };
-    if (!fits[side]) side = fits.left || (!fits.right && x > W - x - w) ? 'left' : 'right';
-    move(chat, ...fit(chat, { left: side === 'left' ? x - GAP - cw : x + w + GAP, top: Math.min(end, H - EDGE) - tall }));
+    join(chat, Math.min(end, H - EDGE) - sizes.get(chat)[1]);
   }
 
   function movable(el, key) {
@@ -1271,8 +1353,8 @@
     const own = (e) => !e.target.closest('button, input'); // not something in the header
     let grab = null; // where the window is held
     el.addEventListener('pointerdown', () => {
-      if (front === el) return;
-      front = el;
+      if (stack.at(-1) === el) return;
+      raise(el);
       place();
     }, true);
     bar.addEventListener('pointerdown', (e) => {
@@ -1303,9 +1385,13 @@
     });
   }
   movable(panel, 'spot');
+  movable(songs, 'listSpot');
   movable(chat, 'chatSpot');
   const watch = new ResizeObserver(place);
-  for (const el of [dock, panel]) watch.observe(el);
+  for (const el of [dock, panel, songs]) watch.observe(el);
+  // A list that gets taller has more songs in view.
+  const lists = new ResizeObserver(() => renderRows());
+  for (const el of [ui.asks, ui.list]) lists.observe(el);
 
   // ---- the lights ----
 
@@ -1395,7 +1481,7 @@
   room.addEventListener('change', render);
   chrome.runtime.onMessage.addListener((m) => {
     if (m !== 'toggle') return;
-    panel.hidden = !panel.hidden;
+    openPanel(panel.hidden);
     showChat(!panel.hidden && !!room.role && settings.chat !== false);
   });
 

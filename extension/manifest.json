@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MixRoom for YouTube Music",
-  "version": "1.13.0",
+  "version": "1.14.0",
   "description": "Beat-matched mixes of any YouTube Music playlist, heard together in a shared room. Works best in Brave, with fewer ad interruptions.",
   "homepage_url": "https://mrlordmax.github.io/mixroom/",
   "minimum_chrome_version": "116",
